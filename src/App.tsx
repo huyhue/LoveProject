@@ -1,0 +1,103 @@
+import { FloatingDock } from './components/layout/FloatingDock';
+import { AmbientBackground } from './components/layout/AmbientBackground';
+import { TopBar } from './components/layout/TopBar';
+import { ToastBanner } from './components/ui/ToastBanner';
+import { AuthGateProvider, useAuthGate } from './context/AuthGateContext';
+import { LoveAppProvider, useLoveApp } from './context/LoveAppContext';
+import { CenterpieceCounter } from './features/centerpiece/CenterpieceCounter';
+import { DailyCarePanel } from './features/daily-care/DailyCarePanel';
+import { MemoryJarPanel } from './features/memory-jar/MemoryJarPanel';
+import { MusicThemePanel } from './features/music-player/MusicThemePanel';
+import { PasscodeModal } from './features/settings/PasscodeModal';
+import { SettingsModal } from './features/settings/SettingsModal';
+
+function LoveSpaceShell() {
+  const { isUnlocked, activePersona, switchPersona, openPasscodeModal, lock } = useAuthGate();
+  const {
+    state,
+    now,
+    todayKey,
+    activePanel,
+    setActivePanel,
+    effectiveTheme,
+    activeTrack,
+    youtubePlayer,
+    setAmbientVolume,
+    toast,
+    dismissToast,
+    getPartnerName,
+  } = useLoveApp();
+
+  const todayNotes = state.dailyLogs[todayKey]?.notes ?? [];
+  const isRainActive = state.music.ambientVolumes.rain > 0;
+
+  return (
+    <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden">
+      <AmbientBackground theme={effectiveTheme} />
+
+      <ToastBanner toast={toast} onDismiss={dismissToast} />
+
+      <TopBar
+        partnerAName={state.profile.partnerAName}
+        partnerBName={state.profile.partnerBName}
+        isUnlocked={isUnlocked}
+        activePersona={activePersona}
+        onSwitchPersona={switchPersona}
+        onOpenUnlock={openPasscodeModal}
+        onLock={lock}
+        onOpenSettings={() => setActivePanel('settings')}
+      />
+
+      <main className="relative z-10 flex flex-1 flex-col">
+        <CenterpieceCounter
+          startDate={state.profile.startDate}
+          customMilestones={state.customMilestones}
+          todayNotes={todayNotes}
+          now={now}
+          getPartnerName={getPartnerName}
+          onOpenDailyCare={() => setActivePanel('daily_care')}
+        />
+      </main>
+
+      <FloatingDock
+        activePanel={activePanel}
+        onSelectPanel={(panel) => setActivePanel(activePanel === panel ? 'none' : panel)}
+        trackTitle={activeTrack?.title ?? 'Lofi Đêm Mưa'}
+        isYouTubePlaying={youtubePlayer.isPlaying}
+        onToggleYouTubePlay={youtubePlayer.togglePlay}
+        isRainActive={isRainActive}
+        onToggleRainQuick={() => setAmbientVolume('rain', isRainActive ? 0 : 45)}
+      />
+
+      <DailyCarePanel
+        isOpen={activePanel === 'daily_care'}
+        onClose={() => setActivePanel('none')}
+      />
+      <MusicThemePanel
+        isOpen={activePanel === 'music_theme'}
+        onClose={() => setActivePanel('none')}
+      />
+      <MemoryJarPanel
+        isOpen={activePanel === 'memory_jar'}
+        onClose={() => setActivePanel('none')}
+      />
+      <SettingsModal
+        isOpen={activePanel === 'settings'}
+        onClose={() => setActivePanel('none')}
+      />
+      <PasscodeModal />
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <AuthGateProvider>
+      <LoveAppProvider>
+        <LoveSpaceShell />
+      </LoveAppProvider>
+    </AuthGateProvider>
+  );
+}
+
+export default App;

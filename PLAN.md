@@ -13,98 +13,94 @@
 
 ---
 
-## Giai đoạn 2: Design trên Google Stitch (`design`)
+## Giai đoạn 2: Design trên Google Stitch (`design`) — (Đã hoàn thành)
+
+- **Stitch Project:** `Yêu Mỗi Ngày — Gia Huy & Thanh Yên` (`projects/5498110590204740628`)
+- **Stitch Design System:** `Nocturne Rose / Yêu Mỗi Ngày — Warm Glassmorphism` (`assets/2612538691532284664`)
+- **Tài liệu & Asset lưu trữ cục bộ:** [DESIGN.md](./DESIGN.md), [.stitch/DESIGN.md](./.stitch/DESIGN.md), [.stitch/metadata.json](./.stitch/metadata.json), thư mục [.stitch/designs/](./.stitch/designs/)
 
 ### 2.1. Định hướng Visual Design System (cho `DESIGN.md` / Prompt Stitch)
-- **Phong cách chủ đạo:** Warm Glassmorphism & Cozy Editorial.
-- **Bảng màu cốt lõi:**
-  - Nền kính mờ sáng ấm: `rgba(255, 248, 243, 0.16)` – `rgba(30, 20, 24, 0.45)` tùy độ sáng nền, viền kính `rgba(255, 255, 255, 0.25)`, `backdrop-blur: 16px`.
+- [x] **Phong cách chủ đạo:** Warm Glassmorphism & Cozy Editorial.
+- [x] **Bảng màu cốt lõi:**
+  - Nền kính mờ sáng ấm: `rgba(255, 248, 243, 0.16)` – `rgba(30, 20, 24, 0.45)` tùy độ sáng nền, viền kính `rgba(255, 255, 255, 0.25)`, `backdrop-blur: 16px`, nền tối ấm `#1E1418` / `#150B0F`.
   - Điểm nhấn (Accent): Hồng đào ấm (`#F4A29E`), Vàng hổ phách dịu (`#F6C28B`), Kem sữa (`#FFF8F2`).
-- **Typography (Bắt buộc hỗ trợ tốt tiếng Việt):**
-  - Display / Tiêu đề & Số ngày yêu: `Playfair Display` hoặc `Fraunces` (nét mềm mại, lãng mạn).
-  - Body / UI Controls: `Be Vietnam Pro` hoặc `Plus Jakarta Sans` (rõ dấu tiếng Việt trên mọi kích thước nhỏ).
+- [x] **Typography (Hỗ trợ đầy đủ dấu tiếng Việt):**
+  - Display / Tiêu đề & Số ngày yêu: `Noto Serif` trên Stitch (tương thích `Playfair Display` / `Fraunces` khi convert sang React).
+  - Body / UI Controls: `Be Vietnam Pro` (rõ dấu tiếng Việt trên mọi kích thước nhỏ).
+- [x] Hoàn thiện [DESIGN.md](./DESIGN.md) & đồng bộ lên Stitch Design System (`assets/2612538691532284664`).
 
-### 2.2. Danh sách màn hình & trạng thái cần thiết kế trên Google Stitch (Screen Inventory)
-Thiết kế ưu tiên khung **Desktop (1440×900)** và **Mobile (390×844)**:
+### 2.2. Danh sách màn hình & trạng thái đã thiết kế trên Google Stitch (Screen Inventory)
+Đã tạo đủ 5 nhóm màn hình (gồm bản **Desktop 1440×900** và **Mobile 390×844** cho Canvas chính) và tải sẵn HTML + PNG preview về `.stitch/designs/`:
 
-1. **Màn hình 1 — Main Ambient Canvas (Trang chủ chính):**
-   - Nền phong cảnh hoàng hôn toàn màn hình có hạt sáng nhẹ.
-   - **Top Bar:** Tên app `Yêu Mỗi Ngày · Gia Huy & Thanh Yên`, huy hiệu `Chế độ xem` (hoặc `Gia Huy / Thanh Yên` khi mở khóa), nút `Mở khóa viết` và `Cài đặt`.
-   - **Centerpiece:** Số ngày yêu cỡ lớn (`365 Ngày`), dòng phụ `1 năm · 0 tháng · 0 ngày`, thẻ kính mờ hiển thị **Lời nhắn trọng tâm** (kèm tên tác giả/khung giờ), và 2–3 badge **Mốc kỷ niệm sắp tới**.
-   - **Bottom Floating Dock:** Mini-player trạng thái nhạc + 4 nút mở nhanh: `Lời nhắn & Checklist`, `Nhạc & Âm thanh`, `Không gian`, `Kỷ niệm & Love Jar`.
-2. **Màn hình 2 — Panel Daily Love Note & Care Checklist (2 chế độ: Hôm nay & Lịch sử):**
-   - Khối viết Daily Love Note (chọn mood, nút ghim ra màn hình chính).
-   - Danh sách Care Checklist có dấu tick trạng thái của Gia Huy / Thanh Yên + nút thêm việc riêng hôm nay.
-   - Tab/Bộ chọn **Lịch sử theo ngày** dạng lịch/danh sách ngày cũ để đọc lại.
-3. **Màn hình 3 — Panel Nhạc nền & Không gian cảm xúc (Music & Theme):**
-   - **Music Player Drawer:** Thẻ đang phát YouTube + ô dán link YouTube + playlist chọn sẵn + 3 thanh trộn âm thanh môi trường (`Mưa rơi`, `Sóng biển`, `Lửa trại`).
-   - **Theme Customizer Drawer:** 4 thẻ chọn chủ đề (`Hoàng hôn`, `Biển chiều`, `Rừng thông`, `Phòng ấm áp`) + nút tải ảnh kỷ niệm riêng + thanh chỉnh độ tối nền & bật/tắt hạt sáng.
-4. **Màn hình 4 — Panel Nhật ký Khoảnh khắc & Love Jar:**
-   - **Tab Khoảnh khắc:** Timeline thẻ ảnh kỷ niệm bo góc mềm, ngày tháng, tag cảm xúc, nút `+ Thêm khoảnh khắc`.
-   - **Tab Love Jar:** Hình minh họa chiếc lọ thủy tinh ấm áp + nút nổi bật **"Rút ngẫu nhiên 1 mảnh giấy"** + thẻ mảnh giấy mở ra với 3 màu phân loại (`Lý do yêu`, `Dỗ dành & Xin lỗi`, `Lời hứa nhỏ`).
-5. **Màn hình 5 — Passcode Gate & Settings Modal:**
-   - Hộp thoại nhập mã bí mật 4–6 số gọn gàng + chọn nhanh tư cách `Gia Huy` / `Thanh Yên`.
-   - Modal Cài đặt: chỉnh ngày kỷ niệm, quản lý mốc tùy chỉnh, đổi mã bí mật, thanh đo dung lượng `localStorage`, nút Xuất/Nhập file `.json`.
+1. [x] **Màn hình 1 — Main Ambient Canvas (Trang chủ chính):**
+   - Desktop (`1b90e38c45cc4091b4de8a370ef48218`): [01-main-ambient-canvas-desktop.png](./.stitch/designs/01-main-ambient-canvas-desktop.png) · [HTML](./.stitch/designs/01-main-ambient-canvas-desktop.html) *(đã gửi patch `edit_screens` bỏ header/footer ngoài để full-bleed 100vh và mở rộng text 3 mốc kỷ niệm; lưu ý áp dụng trực tiếp khi convert sang React ở Giai đoạn 4)*.
+   - Mobile 390×844 (`c8c17a6ec5f94b2d9baf70d5a18f626f`): [01-main-ambient-canvas-mobile.png](./.stitch/designs/01-main-ambient-canvas-mobile.png) · [HTML](./.stitch/designs/01-main-ambient-canvas-mobile.html).
+2. [x] **Màn hình 2 — Panel Daily Love Note & Care Checklist (Hôm nay & Lịch sử):**
+   - Desktop (`ef0bd13bed264934b3702fa741eb6ddb`): [02-daily-love-note-checklist-desktop.png](./.stitch/designs/02-daily-love-note-checklist-desktop.png) · [HTML](./.stitch/designs/02-daily-love-note-checklist-desktop.html).
+3. [x] **Màn hình 3 — Panel Nhạc nền & Không gian cảm xúc (Music & Theme):**
+   - Desktop (`65c2805a5cec48bd8426e139e5121e5d`): [03-music-theme-customizer-desktop.png](./.stitch/designs/03-music-theme-customizer-desktop.png) · [HTML](./.stitch/designs/03-music-theme-customizer-desktop.html).
+4. [x] **Màn hình 4 — Panel Nhật ký Khoảnh khắc & Love Jar:**
+   - Desktop (`7949517841574449957484495f52219d`): [04-memory-timeline-love-jar-desktop.png](./.stitch/designs/04-memory-timeline-love-jar-desktop.png) · [HTML](./.stitch/designs/04-memory-timeline-love-jar-desktop.html).
+5. [x] **Màn hình 5 — Passcode Gate & Settings Modal:**
+   - Desktop (`1c0c21866c144664bf1a0b884da4723e`): [05-passcode-gate-settings-desktop.png](./.stitch/designs/05-passcode-gate-settings-desktop.png) · [HTML](./.stitch/designs/05-passcode-gate-settings-desktop.html).
 
-*(Mẹo: Có thể sử dụng các skill sẵn có trong workspace như `enhance-prompt`, `design-md`, `stitch::generate-design` để tạo đồng bộ 5 màn hình này trên Stitch.)*
+*(Ghi chú chuyển tiếp sang Giai đoạn 3 & 4: Khi convert HTML từ Stitch sang React, bỏ các thanh outer website navbar/footer dư thừa và bỏ các dòng chữ mô phỏng "đồng bộ giữa 2 thiết bị" để khớp 100% kiến trúc `localStorage` thuần client của V1 trong `PRD.md`.)*
 
 ---
 
-## Giai đoạn 3: Download & Chuẩn bị Design từ Stitch (`download design stitch`)
-- [ ] Xuất/Tải toàn bộ mã HTML/CSS và tài nguyên hình ảnh từ dự án Google Stitch về thư mục tham chiếu (hoặc thư mục tạm trong dự án, ví dụ `stitch-export/`).
-- [ ] Chạy bước trích xuất design system (`DESIGN.md` / `stitch::extract-design-md`) để chuẩn hóa biến CSS (`--color-accent`, `--glass-bg`, `--radius-card`) vào cấu hình Tailwind CSS.
-- [ ] Kiểm tra hiển thị tiếng Việt, kiểm tra độ tương phản chữ trên từng ảnh nền và chọn lọc ảnh chủ đề tối ưu dung lượng (WebP).
+## Giai đoạn 3: Download & Chuẩn bị Design từ Stitch (`download design stitch`) — (Đã hoàn thành)
+- [x] Xuất/Tải toàn bộ 6 file HTML/CSS và ảnh PNG preview từ dự án Google Stitch về thư mục [.stitch/designs/](./.stitch/designs/), kèm danh mục tại [.stitch/metadata.json](./.stitch/metadata.json).
+- [x] Trích xuất design tokens từ Stitch (`#150b0f`, `#f4a29e`, `#f6c28b`, `#fff8f2`, `Noto Serif` / `Playfair Display`, `Be Vietnam Pro`) vào [tailwind.config.js](./tailwind.config.js) và biến CSS (`--glass-bg`, `--color-accent`, `--color-amber`, `--radius-card`) trong [src/index.css](./src/index.css).
+- [x] Tải và lưu cục bộ 4 ảnh chủ đề không gian (`sunset.jpg`, `evening-sea.jpg`, `pine-forest.jpg`, `warm-room.jpg`, ~31–45 KB/ảnh) và 2 ảnh kỷ niệm mẫu về [public/images/](./public/images/) để tải tức thì và chạy 100% offline.
 
 ---
 
-## Giai đoạn 4: Code — Convert Design sang React Components (`code`)
+## Giai đoạn 4: Code — Convert Design sang React Components (`code`) — (Đã hoàn thành mã nguồn & kiểm thử tự động)
 
-Chia thành 6 bước tăng dần (incremental slices), mỗi bước hoàn thành đều chạy kiểm tra được ngay:
+Chia thành 6 bước tăng dần (incremental slices), đã triển khai đầy đủ theo [TECH_ARCHITECTURE.md](./TECH_ARCHITECTURE.md) và [PRD.md](./PRD.md):
 
 ### Bước 4.1: Khởi tạo dự án & Hạ tầng dữ liệu (Foundation)
-- Khởi tạo project **Vite + React + TypeScript + Tailwind CSS** (`lucide-react` cho icons).
-- Cài đặt font Google Fonts (`Playfair Display`, `Be Vietnam Pro`) trong `index.html`.
-- Xây dựng `src/types/app.ts` và tầng `src/services/`:
-  - `storageService.ts` (đọc/ghi an toàn, đo byte `localStorage`, `QuotaExceededError` handling).
-  - `cryptoService.ts` (SHA-256 passcode hashing).
-  - `imageCompressor.ts` (Canvas resize + nén WebP/JPEG sang Base64 ≤ 180KB).
-  - `dateCalculator.ts` (tính ngày yêu, năm/tháng/ngày, mốc sắp tới, khung giờ).
-  - `rolloverService.ts` (tự động reset Care Checklist lúc 00:00 và đóng băng lịch sử ngày cũ).
-  - `seedData.ts` (dữ liệu mẫu mặc định khi mở web lần đầu).
+- [x] Khởi tạo project **Vite 6 + React 19 + TypeScript + Tailwind CSS + Lucide React** ([package.json](./package.json), [vite.config.ts](./vite.config.ts)).
+- [x] Cài đặt Google Fonts (`Playfair Display`, `Be Vietnam Pro`) trong [index.html](./index.html).
+- [x] Xây dựng [src/types/app.ts](./src/types/app.ts) và tầng `src/services/`:
+  - [storageService.ts](./src/services/storageService.ts) (đọc/ghi an toàn, đo byte `localStorage`, xử lý `QuotaExceededError`, Export/Import `.json`).
+  - [cryptoService.ts](./src/services/cryptoService.ts) (SHA-256 passcode hashing qua `SubtleCrypto` kèm fallback đồng bộ).
+  - [imageCompressor.ts](./src/services/imageCompressor.ts) (Canvas resize + nén WebP/JPEG sang Base64 ≤ 180KB).
+  - [dateCalculator.ts](./src/services/dateCalculator.ts) (tính ngày yêu, năm/tháng/ngày chính xác theo tháng dương lịch, mốc sắp tới, 4 khung giờ).
+  - [rolloverService.ts](./src/services/rolloverService.ts) (tự động reset Care Checklist lúc 00:00 và đóng băng lịch sử ngày cũ).
+  - [youtubeParser.ts](./src/services/youtubeParser.ts) (trích xuất YouTube ID từ `watch?v=`, `youtu.be/`, `shorts/`, `embed/`, `live/`).
+  - [seedData.ts](./src/services/seedData.ts) (dữ liệu mẫu mặc định cho Gia Huy & Thanh Yên).
 
 ### Bước 4.2: Convert Layout Chính & Cơ chế Mở khóa (Core Shell & Auth Gate)
-- Dùng quy trình convert từ HTML Stitch sang các component trong `src/components/ui/` và `src/components/layout/`:
-  - `AmbientBackground.tsx` (lớp nền + dimmer + particles nhẹ).
-  - `TopBar.tsx` (trạng thái Read-only / Unlocked + Persona Switcher Gia Huy / Thanh Yên + nút Settings).
-  - `FloatingDock.tsx` (responsive Desktop dock & Mobile bottom navigation).
-  - `CenterpieceCounter.tsx` (đếm ngày yêu, note ghim / câu chúc theo khung giờ, mốc kỷ niệm sắp tới).
-  - `PasscodeModal.tsx` & `AuthGateContext` (bảo vệ mọi thao tác ghi/sửa/xóa).
+- [x] Xây dựng core layout & auth gate:
+  - [AmbientBackground.tsx](./src/components/layout/AmbientBackground.tsx) (4 chủ đề mặc định + custom Base64 + dimmer + blur + particles nhẹ).
+  - [TopBar.tsx](./src/components/layout/TopBar.tsx) (trạng thái `Chế độ xem` / Unlocked + Persona Switcher `Gia Huy` / `Thanh Yên` + nút `Cài đặt`).
+  - [FloatingDock.tsx](./src/components/layout/FloatingDock.tsx) (Desktop floating pill dock & Mobile bottom navigation + mini-player).
+  - [CenterpieceCounter.tsx](./src/features/centerpiece/CenterpieceCounter.tsx) (đếm ngày yêu, note ghim / câu chúc theo khung giờ, 3 mốc kỷ niệm sắp tới).
+  - [PasscodeModal.tsx](./src/features/settings/PasscodeModal.tsx) & [AuthGateContext.tsx](./src/context/AuthGateContext.tsx) (bảo vệ mọi thao tác ghi/sửa/xóa, lưu phiên trong `sessionStorage`).
 
 ### Bước 4.3: Tính năng Daily Love Note, Care Checklist & Lịch sử
-- Convert UI từ Stitch cho `src/features/daily-care/`:
-  - Form viết Daily Love Note + chọn Mood + Ghim ra màn hình chính.
+- [x] [DailyCarePanel.tsx](./src/features/daily-care/DailyCarePanel.tsx):
+  - Form viết Daily Love Note + 5 Mood + Ghim ra màn hình chính.
   - Danh sách Care Checklist hằng ngày (tick hai chiều Gia Huy / Thanh Yên + thêm việc riêng trong ngày + chỉnh sửa mẫu hằng ngày).
-  - Giao diện **Lịch sử theo ngày** cho phép chọn ngày bất kỳ để đọc lại note và xem checklist đã hoàn thành.
+  - Tab **Lịch sử theo ngày** cho phép chọn ngày cũ để đọc lại note và mức độ hoàn thành checklist.
 
 ### Bước 4.4: Tính năng Trình phát nhạc kép & Tùy chỉnh không gian
-- Convert UI từ Stitch cho `src/features/music-player/` & `src/features/theme-customizer/`:
-  - `useYouTubePlayer.ts`: tích hợp YouTube IFrame API, parser nhiều định dạng link YouTube, xử lý lỗi embed 101/150.
-  - `useAmbientAudio.ts`: Web Audio API tạo âm thanh Mưa rơi / Sóng biển / Lửa trại chạy offline 100%, trộn âm lượng độc lập.
-  - Mini-player trên FloatingDock luôn đồng bộ trạng thái phát.
-  - Theme Customizer: chuyển 4 chủ đề mặc định + tải ảnh nền cá nhân (nén Base64) + thanh chỉnh độ mờ/tối nền & bật/tắt hạt sáng.
+- [x] [MusicThemePanel.tsx](./src/features/music-player/MusicThemePanel.tsx), [useYouTubePlayer.ts](./src/hooks/useYouTubePlayer.ts), [useAmbientAudio.ts](./src/hooks/useAmbientAudio.ts):
+  - Tích hợp YouTube IFrame API, parser đa định dạng link, xử lý lỗi embed 101/150 và trạng thái offline.
+  - Web Audio API tổng hợp 3 kênh âm thanh môi trường (**Mưa rơi**, **Sóng biển**, **Lửa trại ấm áp**) chạy 100% offline.
+  - Mini-player trên `FloatingDock` đồng bộ trạng thái phát & bật nhanh tiếng mưa.
+  - Theme Customizer: 4 chủ đề mặc định + tải ảnh nền cá nhân (nén Base64) + thanh chỉnh độ tối/độ mờ & bật/tắt hạt sáng.
 
 ### Bước 4.5: Tính năng Nhật ký Khoảnh khắc, Love Jar & Cài đặt
-- Convert UI từ Stitch cho `src/features/memory-jar/` & `src/features/settings/`:
-  - **Memory Timeline:** thêm/xem/xóa kỷ niệm kèm ảnh nén Base64 + Modal Lightbox phóng to ảnh.
-  - **Love Jar:** thêm/lọc mảnh giấy theo 3 loại (`Lý do yêu`, `Dỗ dành & Xin lỗi`, `Lời hứa`) + trải nghiệm bấm **"Rút ngẫu nhiên 1 mảnh giấy"**.
-  - **Settings Modal:** sửa ngày kỷ niệm, quản lý mốc tùy chỉnh, đổi mã bí mật, xem thanh đo dung lượng `localStorage`, nút **Xuất / Nhập JSON sao lưu**.
+- [x] [MemoryJarPanel.tsx](./src/features/memory-jar/MemoryJarPanel.tsx) & [SettingsModal.tsx](./src/features/settings/SettingsModal.tsx):
+  - **Memory Timeline:** thêm/lọc/xóa kỷ niệm kèm ảnh nén Base64 + Lightbox phóng to ảnh.
+  - **Love Jar:** minh họa chiếc lọ thủy tinh, thêm/lọc theo 3 loại (`Lý do yêu`, `Dỗ dành & Xin lỗi`, `Lời hứa nhỏ`) + nút **"Rút ngẫu nhiên 1 mảnh giấy"**.
+  - **Settings Modal:** sửa thông tin cặp đôi & ngày bắt đầu yêu, quản lý mốc tùy chỉnh, đổi mã bí mật, thanh đo dung lượng `localStorage`, nút **Xuất / Nhập JSON sao lưu**.
 
 ### Bước 4.6: Kiểm thử, Tối ưu & Triển khai (QA & Deploy)
-- Viết Unit Tests (Vitest) cho các hàm logic quan trọng: `dateCalculator`, `rolloverService`, `extractYouTubeId`, `storageService`.
-- Kiểm thử thực tế trên trình duyệt (Desktop 1440×900 & Mobile 390×844):
-  - Luồng Read-only vs Passcode Unlock.
-  - Nén ảnh > 3MB và kiểm tra dung lượng `localStorage`.
-  - Test chuyển ngày qua 00:00 (rollover checklist).
-  - Test âm thanh offline và lỗi link YouTube.
-- Build production (`npm run build`) và deploy static lên **Vercel / Netlify / Cloudflare Pages**.
+- [x] Viết và chạy **13/13 tests pass** bằng Vitest (`npm test`): [coreServices.test.ts](./src/services/__tests__/coreServices.test.ts) (11 unit tests cho `dateCalculator`, `rolloverService`, `extractYouTubeId`, `storageService`, `cryptoService`) và [appFlow.test.tsx](./src/__tests__/appFlow.test.tsx) (2 integration tests luồng mở khóa `1402`, ghim note, Love Jar, Settings).
+- [x] Kiểm tra biên dịch TypeScript & build production thành công (`npm run build` -> `dist/`).
+- [ ] Kiểm thử tương tác trực tiếp trên Chrome thật (`chrome://inspect/#remote-debugging` chưa bật trên máy hiện tại — chạy `npm run dev` để xem trực tiếp trên Desktop `1440×900` và Mobile `390×844`).
+- [ ] Deploy static thư mục `dist/` lên **Vercel / Netlify / Cloudflare Pages**.
 

@@ -1,0 +1,116 @@
+export type PersonaId = 'gia_huy' | 'thanh_yen';
+
+export type ThemeId = 'sunset' | 'evening_sea' | 'pine_forest' | 'warm_room' | 'custom';
+
+export type MoodTag = 'miss_you' | 'happy' | 'hug' | 'grateful' | 'apology';
+
+export type LoveJarCategory = 'reason' | 'soothe' | 'promise';
+
+export type MemoryTag = 'date' | 'milestone' | 'daily' | 'surprise';
+
+export type ActivePanel = 'none' | 'daily_care' | 'music_theme' | 'memory_jar' | 'settings';
+
+export interface CoupleProfile {
+  partnerAName: string;
+  partnerBName: string;
+  startDate: string; // YYYY-MM-DD
+  passcodeHash: string;
+  isDefaultPasscode: boolean;
+}
+
+export interface CustomMilestone {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  yearlyRepeat: boolean;
+}
+
+export interface CareTemplateItem {
+  id: string;
+  label: string;
+  icon?: string;
+  enabled: boolean;
+}
+
+export interface DailyChecklistItem {
+  id: string;
+  templateId?: string;
+  label: string;
+  completedBy: PersonaId[];
+  isAdHoc: boolean;
+  createdBy?: PersonaId;
+}
+
+export interface DailyLoveNote {
+  id: string;
+  author: PersonaId;
+  content: string;
+  mood: MoodTag;
+  pinnedToCenter: boolean;
+  createdAt: string;
+}
+
+export interface DailyRecord {
+  date: string; // YYYY-MM-DD
+  checklist: DailyChecklistItem[];
+  notes: DailyLoveNote[];
+}
+
+export interface MemoryItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  story: string;
+  tag: MemoryTag;
+  author: PersonaId;
+  imageBase64?: string;
+  createdAt: string;
+}
+
+export interface LoveJarSlip {
+  id: string;
+  category: LoveJarCategory;
+  content: string;
+  author: PersonaId;
+  createdAt: string;
+}
+
+export interface YouTubeTrack {
+  id: string;
+  title: string;
+  youtubeId: string;
+  url: string;
+  isPreset?: boolean;
+}
+
+export interface MusicConfig {
+  activeTrackId: string;
+  customTracks: YouTubeTrack[];
+  youtubeVolume: number;
+  isLooping: boolean;
+  ambientVolumes: {
+    rain: number;
+    ocean: number;
+    fireplace: number;
+  };
+}
+
+export interface ThemeConfig {
+  activeTheme: ThemeId;
+  customBackgroundBase64?: string;
+  dimmerOpacity: number;
+  blurAmount: number;
+  enableParticles: boolean;
+}
+
+export interface LoveAppState {
+  schemaVersion: 1;
+  profile: CoupleProfile;
+  customMilestones: CustomMilestone[];
+  careTemplates: CareTemplateItem[];
+  dailyLogs: Record<string, DailyRecord>;
+  memories: MemoryItem[];
+  loveJar: LoveJarSlip[];
+  music: MusicConfig;
+  theme: ThemeConfig;
+}
