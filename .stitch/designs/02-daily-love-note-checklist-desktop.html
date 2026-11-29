@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="vi"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Yêu Mỗi Ngày — Lời nhắn &amp; Quan tâm</title>
+<!-- Google Fonts: Playfair Display & Plus Jakarta Sans -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS v3 with Forms & Container Plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          colors: {
+            rose: {
+              50: '#fff1f2',
+              100: '#ffe4e6',
+              200: '#fecdd3',
+              300: '#fda4af',
+              400: '#fb7185',
+              500: '#f43f5e',
+              600: '#e11d48',
+              900: '#881337',
+              950: '#4c0519',
+            },
+            nocturne: {
+              base: '#12080d',
+              surface: '#1c1016',
+              accent: '#f4a29e',
+            }
+          },
+          boxShadow: {
+            'glow-rose': '0 0 25px -5px rgba(244, 63, 94, 0.35)',
+            'inner-glow': 'inset 0 1px 1px 0 rgba(255, 255, 255, 0.1)',
+          }
+        }
+      }
+    }
+  </script>
+<!-- BEGIN: Styles -->
+<style data-purpose="custom-scrollbars">
+    /* Custom refined romantic scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(25, 12, 19, 0.3);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(244, 162, 158, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(244, 162, 158, 0.5);
+    }
+  </style>
+<style data-purpose="ambient-lighting">
+    .glass-panel {
+      background: linear-gradient(135deg, rgba(28, 16, 22, 0.82) 0%, rgba(18, 8, 13, 0.88) 100%);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.035);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+  </style>
+<!-- END: Styles -->
+</head>
+<body class="h-full bg-nocturne-base text-rose-50 font-sans antialiased overflow-hidden select-none">
+<!-- BEGIN: Background Canvas Layer -->
+<div class="fixed inset-0 z-0 overflow-hidden pointer-events-none" data-purpose="background-ambient-container">
+<!-- Cinematic Full-bleed Background Sunset Photo -->
+<img alt="Ambient romantic sunset background" class="w-full h-full object-cover object-center scale-105 filter blur-[3px] brightness-[0.42] saturate-[1.15] transition-all duration-1000" src="https://lh3.googleusercontent.com/aida/ALJJyrD1B9jlAKgBGLQRY835IX90I7FZMFO3DOq8gMgrpKkK9cBnac1pa3NS_KsxqO_SGc_YSOET8noi1qK2MkKOCcPH0OrME48U6a_U4sM85pKLi7j99BNv6IprIyts4SVimFDIoDuL2t5E1PGIdpJbn035t05fuwf0Yfcf6xxNtHlqbHKmOiN045Mj7t1mTS-VVKz-wYpXKTOnr65cWu63olqSUCLyGMIPJcqkKAwrReG9"/>
+<!-- Deep Twilight Gradient Overlays for Nocturne Mood -->
+<div class="absolute inset-0 bg-gradient-to-t from-[#0e0509] via-[#1a0a12]/75 to-[#0b0407]/90 mix-blend-multiply"></div>
+<div class="absolute inset-0 bg-radial-at-c from-transparent via-[#14060e]/50 to-[#090206]/95"></div>
+<!-- Subtly Visible Under Canvas Content (Couples Dashboard Mock Background) -->
+<div class="absolute inset-0 flex flex-col justify-between p-10 opacity-35 filter blur-[1px]">
+<!-- Background Header Mock -->
+<div class="flex items-center justify-between w-full max-w-7xl mx-auto">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 rounded-full border border-rose-400/30 flex items-center justify-center font-serif font-bold text-rose-200 text-sm">H&amp;Y</div>
+<div>
+<h1 class="text-lg font-serif tracking-wide text-rose-100">Gia Huy &amp; Thanh Yên</h1>
+<p class="text-xs text-rose-300/60 font-light">Bên nhau từ 12.10.2023</p>
+</div>
+</div>
+<div class="flex items-center gap-6">
+<div class="px-4 py-1.5 rounded-full border border-rose-300/20 bg-white/5 text-xs text-rose-200">
+            ✨ 365 Ngày yêu thương
+          </div>
+<div class="px-3.5 py-1.5 rounded-full border border-white/10 bg-white/5 text-xs text-zinc-300 flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span>
+            Until I Found You — Stephen Sanchez
+          </div>
+</div>
+</div>
+<!-- Empty space representing canvas items behind -->
+<div class="flex-1"></div>
+</div>
+</div>
+<!-- END: Background Canvas Layer -->
+<!-- BEGIN: Modal Dialog Overlay -->
+<div class="relative z-10 w-full h-full flex items-center justify-center p-4 sm:p-6 lg:p-8 bg-black/60 backdrop-blur-md" data-purpose="modal-overlay">
+<!-- Modal Container -->
+<main class="glass-panel w-full max-w-[1140px] max-h-[88vh] rounded-3xl border border-rose-300/20 shadow-2xl shadow-black/80 flex flex-col overflow-hidden relative transition-all duration-300" data-purpose="daily-care-modal-container" id="daily-care-modal">
+<!-- Subtle top inner glow line -->
+<div class="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-rose-300/40 to-transparent"></div>
+<!-- BEGIN: ModalHeader -->
+<header class="px-7 pt-6 pb-5 border-b border-rose-300/10 flex flex-wrap items-center justify-between gap-4 flex-shrink-0">
+<!-- Title and Icon -->
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-500/20 to-pink-600/10 border border-rose-400/30 flex items-center justify-center text-rose-300 shadow-inner-glow">
+<svg class="w-5 h-5" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
+</svg>
+</div>
+<div>
+<h2 class="text-xl sm:text-2xl font-serif tracking-wide text-rose-50 flex items-center gap-2">
+<span>Lời nhắn &amp; Quan tâm mỗi ngày</span>
+<span class="text-xs uppercase px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/30 text-rose-300 font-sans tracking-wider font-semibold">Today</span>
+</h2>
+<p class="text-xs text-rose-200/50 font-light">Chăm sóc nhau từ những điều nhỏ bé nhất</p>
+</div>
+</div>
+<!-- Segmented Tab Switcher -->
+<div class="flex items-center bg-black/40 border border-white/5 rounded-full p-1 text-xs backdrop-blur-sm" data-purpose="tab-switcher">
+<button class="px-4 py-1.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/30 font-medium shadow-sm transition-all" type="button">
+            Hôm nay
+          </button>
+<button class="px-4 py-1.5 rounded-full text-zinc-400 hover:text-zinc-200 transition-colors" type="button">
+            Lịch sử theo ngày
+          </button>
+</div>
+<!-- Right Side Persona Switcher & Close -->
+<div class="flex items-center gap-3">
+<!-- Persona Selector Pill -->
+<button class="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-white/5 border border-rose-300/20 text-xs text-rose-100 hover:bg-white/10 hover:border-rose-300/40 transition-all cursor-pointer group" data-purpose="persona-switcher-pill" type="button">
+<span class="text-zinc-400 text-[11px]">Đang viết:</span>
+<div class="flex items-center gap-1.5 font-medium">
+<span class="w-5 h-5 rounded-full bg-gradient-to-tr from-rose-500 to-amber-500 text-white flex items-center justify-center text-[10px] font-bold shadow-sm">GH</span>
+<span class="text-rose-100">Gia Huy</span>
+</div>
+<svg class="w-3.5 h-3.5 text-zinc-400 group-hover:text-rose-200 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<!-- Circular Close Button -->
+<button aria-label="Đóng cửa sổ" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-zinc-400 hover:text-white border border-white/10 flex items-center justify-center transition-all" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+</header>
+<!-- END: ModalHeader -->
+<!-- BEGIN: ModalBody (Two-Column Layout) -->
+<div class="flex-1 overflow-y-auto px-7 py-6">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+<!-- ==================== LEFT COLUMN: LOVE NOTE COMPOSER & FEED (~55%) ==================== -->
+<!-- BEGIN: LeftColumnLoveNotes -->
+<section aria-label="Khu vực Lời nhắn yêu thương" class="lg:col-span-7 flex flex-col gap-6">
+<!-- Composer Card -->
+<div class="glass-card rounded-2xl border border-rose-300/15 p-5 relative overflow-hidden shadow-lg shadow-black/20" data-purpose="love-note-composer-card">
+<!-- Glow accent on card corner -->
+<div class="absolute -top-12 -right-12 w-32 h-32 bg-rose-500/10 rounded-full blur-2xl pointer-events-none"></div>
+<div class="flex items-center justify-between mb-3">
+<label class="text-xs uppercase tracking-wider font-semibold text-rose-300/90 flex items-center gap-1.5" for="love-note-textarea">
+<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+                  Gửi lời nhắn yêu thương cho hôm nay
+                </label>
+<span class="text-[11px] text-zinc-400">Nhắn tới: <strong class="text-rose-200 font-normal">Thanh Yên 💕</strong></span>
+</div>
+<!-- Message Input -->
+<div class="relative">
+<textarea class="w-full bg-black/40 border border-white/10 rounded-2xl p-3.5 text-sm text-rose-50 placeholder-zinc-500 focus:outline-none focus:border-rose-400/50 focus:ring-1 focus:ring-rose-400/40 transition-all resize-none shadow-inner leading-relaxed" id="love-note-textarea" placeholder="Viết lời nhắn gửi cho hôm nay... (ví dụ: Chúc em một ngày làm việc thật vui, tối về anh đón nhé ❤️)" rows="3"></textarea>
+</div>
+<!-- Mood Selector Chips -->
+<div class="mt-4">
+<span class="text-[11px] text-rose-200/60 block mb-2 font-medium">Tâm trạng của bạn lúc này:</span>
+<div class="flex flex-wrap items-center gap-2" data-purpose="mood-selector">
+<!-- Active Chip: Nhớ nhung -->
+<button class="px-3 py-1.5 rounded-xl text-xs font-medium bg-rose-500/25 border border-rose-400/50 text-rose-100 flex items-center gap-1.5 shadow-sm" type="button">
+<span>🥺</span>
+<span>Nhớ nhung</span>
+</button>
+<!-- Inactive Chips -->
+<button class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/5 text-zinc-300 hover:bg-white/10 hover:border-rose-300/20 transition-all flex items-center gap-1.5" type="button">
+<span>✨</span>
+<span>Vui vẻ</span>
+</button>
+<button class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/5 text-zinc-300 hover:bg-white/10 hover:border-rose-300/20 transition-all flex items-center gap-1.5" type="button">
+<span>🫂</span>
+<span>Cần ôm</span>
+</button>
+<button class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/5 text-zinc-300 hover:bg-white/10 hover:border-rose-300/20 transition-all flex items-center gap-1.5" type="button">
+<span>🌸</span>
+<span>Biết ơn</span>
+</button>
+<button class="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/5 text-zinc-300 hover:bg-white/10 hover:border-rose-300/20 transition-all flex items-center gap-1.5" type="button">
+<span>💌</span>
+<span>Xin lỗi</span>
+</button>
+</div>
+</div>
+<!-- Card Bottom Actions: Pin toggle & Submit CTA -->
+<div class="mt-5 pt-3.5 border-t border-white/5 flex items-center justify-between gap-4">
+<!-- Pin to main dashboard canvas toggle -->
+<label class="flex items-center gap-2.5 cursor-pointer text-xs text-rose-200/80 group">
+<div class="relative inline-flex items-center">
+<input checked="" class="sr-only peer" type="checkbox"/>
+<div class="w-9 h-5 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-rose-500 shadow-sm"></div>
+</div>
+<span class="group-hover:text-rose-100 transition-colors flex items-center gap-1">
+<span>Ghim ra màn hình chính</span>
+<span class="text-amber-300 text-xs">📌</span>
+</span>
+</label>
+<!-- Primary CTA Button -->
+<button class="bg-gradient-to-r from-rose-500 via-rose-500 to-pink-600 text-white font-medium text-xs px-5 py-2.5 rounded-full shadow-lg shadow-rose-950/60 hover:shadow-rose-600/30 hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 cursor-pointer" type="button">
+<span>Gửi lời nhắn</span>
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- Feed Section: Lời nhắn hôm nay -->
+<div class="flex flex-col gap-3" data-purpose="love-note-feed">
+<div class="flex items-center justify-between px-1">
+<h3 class="text-xs uppercase tracking-wider font-semibold text-rose-300/80 flex items-center gap-2">
+<span>Lời nhắn hôm nay</span>
+<span class="w-5 h-5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/30 text-[11px] flex items-center justify-center font-sans font-bold">2</span>
+</h3>
+<span class="text-[11px] text-zinc-400">Tự động đồng bộ thời gian thực</span>
+</div>
+<!-- Note Card 1: Pinned Note by Thanh Yên -->
+<article class="glass-card rounded-2xl p-4 border border-rose-400/30 bg-gradient-to-r from-rose-950/20 via-zinc-900/40 to-transparent relative shadow-md">
+<!-- Header with Avatar and Meta -->
+<div class="flex items-start justify-between gap-3 mb-2.5">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-full bg-gradient-to-tr from-pink-500 to-rose-400 text-white flex items-center justify-center text-xs font-bold shadow-md shadow-pink-950/50">
+                      Y
+                    </div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-xs font-semibold text-rose-100">Thanh Yên</span>
+<span class="text-[10px] text-zinc-400">08:30</span>
+<span class="text-[11px] px-2 py-0.5 rounded-md bg-white/5 border border-white/5 text-rose-200">Vui vẻ ✨</span>
+</div>
+</div>
+</div>
+<!-- Pinned Badge -->
+<div class="flex items-center gap-1 px-2.5 py-0.8 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-200 text-[10px] font-medium tracking-wide">
+<span>📌</span>
+<span>Đang ghim</span>
+</div>
+</div>
+<!-- Message Quote -->
+<p class="text-sm text-rose-50/95 leading-relaxed font-serif italic pl-10 pr-2">
+                  “Hôm nay trời se lạnh, nhớ mặc áo ấm và ngủ sớm trước 23h nhé! Thương anh nhiều!”
+                </p>
+<!-- Reaction Bar -->
+<div class="flex items-center justify-between mt-3 pl-10 pt-2 border-t border-white/5 text-xs text-zinc-400">
+<span class="text-[11px] text-zinc-500 italic">Đã hiển thị trên màn hình chính</span>
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-400/20 text-rose-200 hover:bg-rose-500/25 transition-all text-xs font-medium" type="button">
+<span>❤️</span>
+<span>1</span>
+</button>
+</div>
+</article>
+<!-- Note Card 2: Note by Gia Huy -->
+<article class="glass-card rounded-2xl p-4 border border-white/5 hover:border-rose-300/20 transition-all relative">
+<!-- Header with Avatar and Meta -->
+<div class="flex items-start justify-between gap-3 mb-2.5">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 text-white flex items-center justify-center text-xs font-bold shadow-md">
+                      H
+                    </div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-xs font-semibold text-rose-100">Gia Huy</span>
+<span class="text-[10px] text-zinc-400">12:15</span>
+<span class="text-[11px] px-2 py-0.5 rounded-md bg-white/5 border border-white/5 text-rose-200">Nhớ nhung 🥺</span>
+</div>
+</div>
+</div>
+<span class="text-[11px] text-zinc-500">Chưa ghim</span>
+</div>
+<!-- Message Content -->
+<p class="text-sm text-rose-50/90 leading-relaxed font-serif pl-10 pr-2">
+                  “Trưa nay nhớ ăn cơm đầy đủ nha em, lát chiều tan làm anh ghé mua trà sữa cho bé.”
+                </p>
+<!-- Reaction Bar -->
+<div class="flex items-center justify-between mt-3 pl-10 pt-2 border-t border-white/5 text-xs text-zinc-400">
+<button class="text-[11px] text-zinc-400 hover:text-rose-200 transition-colors" type="button">
+                    + Ghim thay thế
+                  </button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-300 hover:text-rose-200 hover:border-rose-400/30 transition-all text-xs" type="button">
+<span>🤍</span>
+<span>Thả tim</span>
+</button>
+</div>
+</article>
+</div>
+</section>
+<!-- END: LeftColumnLoveNotes -->
+<!-- ==================== RIGHT COLUMN: CARE CHECKLIST & HISTORY (~45%) ==================== -->
+<!-- BEGIN: RightColumnCareChecklist -->
+<section aria-label="Khu vực Care Checklist và Lịch sử" class="lg:col-span-5 flex flex-col gap-6">
+<!-- Care Checklist Main Card -->
+<div class="glass-card rounded-2xl border border-rose-300/15 p-5 relative overflow-hidden shadow-lg shadow-black/20 flex flex-col" data-purpose="care-checklist-container">
+<!-- Checklist Header & Progress -->
+<div class="mb-4">
+<div class="flex items-center justify-between mb-2">
+<div>
+<h3 class="text-sm font-semibold text-rose-100 flex items-center gap-2">
+<span>Care Checklist hôm nay</span>
+</h3>
+<span class="text-xs text-rose-300 font-medium">(3/5 hoàn thành)</span>
+</div>
+<button class="text-xs text-rose-300/70 hover:text-rose-200 flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-white/5" type="button">
+<span>Sửa mẫu</span>
+<span class="text-[11px]">⚙️</span>
+</button>
+</div>
+<!-- Progress Bar -->
+<div class="w-full bg-black/40 rounded-full h-2 overflow-hidden border border-white/5 p-0.5">
+<div class="bg-gradient-to-r from-rose-500 to-pink-400 h-full rounded-full transition-all duration-500 shadow-glow-rose" style="width: 60%"></div>
+</div>
+</div>
+<!-- Partner Legend -->
+<div class="flex items-center justify-end gap-3 text-[11px] text-zinc-400 mb-3 pb-2 border-b border-white/5">
+<span class="flex items-center gap-1">
+<span class="w-4 h-4 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 flex items-center justify-center font-bold text-[9px]">GH</span>
+                  Gia Huy
+                </span>
+<span class="flex items-center gap-1">
+<span class="w-4 h-4 rounded-full bg-pink-500/20 text-pink-300 border border-pink-400/30 flex items-center justify-center font-bold text-[9px]">TY</span>
+                  Thanh Yên
+                </span>
+</div>
+<!-- Checklist Items List -->
+<ul class="space-y-2.5" data-purpose="checklist-items">
+<!-- Item 1: Uống đủ 2L nước (Both Done) -->
+<li class="p-2.5 rounded-xl bg-white/[0.025] hover:bg-white/[0.045] border border-white/5 flex items-center justify-between gap-3 transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="text-base">💧</span>
+<span class="text-xs font-medium text-rose-100 truncate line-through opacity-70">Uống đủ 2L nước</span>
+</div>
+<!-- Dual Badges -->
+<div class="flex items-center gap-1.5 flex-shrink-0 text-[11px]">
+<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center gap-1 font-medium">
+<span>GH</span> ✅
+                    </span>
+<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center gap-1 font-medium">
+<span>TY</span> ✅
+                    </span>
+</div>
+</li>
+<!-- Item 2: Ăn trưa đúng giờ (GH Pending, TY Done) -->
+<li class="p-2.5 rounded-xl bg-white/[0.025] hover:bg-white/[0.045] border border-white/5 flex items-center justify-between gap-3 transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="text-base">🍱</span>
+<span class="text-xs font-medium text-rose-100 truncate">Ăn trưa đúng giờ</span>
+</div>
+<!-- Dual Badges -->
+<div class="flex items-center gap-1.5 flex-shrink-0 text-[11px]">
+<button class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/25 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 font-medium transition-all" title="Đánh dấu hoàn thành cho Gia Huy" type="button">
+<span>GH</span> ⏳
+                    </button>
+<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center gap-1 font-medium">
+<span>TY</span> ✅
+                    </span>
+</div>
+</li>
+<!-- Item 3: Nhắn tin / Gọi điện (Both Done) -->
+<li class="p-2.5 rounded-xl bg-white/[0.025] hover:bg-white/[0.045] border border-white/5 flex items-center justify-between gap-3 transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="text-base">📞</span>
+<span class="text-xs font-medium text-rose-100 truncate line-through opacity-70">Nhắn tin / Gọi điện</span>
+</div>
+<!-- Dual Badges -->
+<div class="flex items-center gap-1.5 flex-shrink-0 text-[11px]">
+<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center gap-1 font-medium">
+<span>GH</span> ✅
+                    </span>
+<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center gap-1 font-medium">
+<span>TY</span> ✅
+                    </span>
+</div>
+</li>
+<!-- Item 4: Đi ngủ trước 23h (Both Pending) -->
+<li class="p-2.5 rounded-xl bg-white/[0.025] hover:bg-white/[0.045] border border-white/5 flex items-center justify-between gap-3 transition-colors">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="text-base">🌙</span>
+<span class="text-xs font-medium text-rose-100 truncate">Đi ngủ trước 23h</span>
+</div>
+<!-- Dual Badges -->
+<div class="flex items-center gap-1.5 flex-shrink-0 text-[11px]">
+<button class="px-2 py-0.5 rounded-md bg-zinc-800 border border-white/10 text-zinc-400 hover:text-amber-200 flex items-center gap-1 font-medium transition-all" type="button">
+<span>GH</span> ⏳
+                    </button>
+<button class="px-2 py-0.5 rounded-md bg-zinc-800 border border-white/10 text-zinc-400 hover:text-pink-200 flex items-center gap-1 font-medium transition-all" type="button">
+<span>TY</span> ⏳
+                    </button>
+</div>
+</li>
+<!-- Item 5: Nhớ mang áo mưa (Custom Daily Tagged) -->
+<li class="p-2.5 rounded-xl bg-rose-500/5 hover:bg-rose-500/10 border border-rose-400/15 flex items-center justify-between gap-3 transition-colors">
+<div class="flex flex-col min-w-0 gap-0.5">
+<div class="flex items-center gap-2">
+<span class="text-base">🌧️</span>
+<span class="text-xs font-medium text-rose-100 truncate">Nhớ mang áo mưa chiều nay</span>
+</div>
+<span class="inline-block self-start text-[9px] uppercase tracking-wider text-rose-300 bg-rose-400/15 px-1.5 py-0.2 rounded border border-rose-300/20 font-semibold ml-6">
+                      Việc riêng hôm nay
+                    </span>
+</div>
+<!-- Dual Badges -->
+<div class="flex items-center gap-1.5 flex-shrink-0 text-[11px]">
+<span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25 text-emerald-300 flex items-center gap-1 font-medium">
+<span>GH</span> ✅
+                    </span>
+<button class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/25 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 font-medium transition-all" type="button">
+<span>TY</span> ⏳
+                    </button>
+</div>
+</li>
+</ul>
+<!-- Inline Quick-Add Input -->
+<div class="mt-4 pt-3 border-t border-white/5" data-purpose="quick-add-checklist">
+<form class="flex items-center gap-2" onsubmit="event.preventDefault();">
+<div class="relative flex-1">
+<input class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-rose-100 placeholder-zinc-500 focus:outline-none focus:border-rose-400/40 focus:ring-0 transition-all" placeholder="Thêm việc riêng cho hôm nay..." type="text"/>
+</div>
+<button class="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-200 text-xs font-medium flex items-center gap-1 transition-all flex-shrink-0 cursor-pointer" type="submit">
+<span>+</span>
+<span>Thêm</span>
+</button>
+</form>
+</div>
+</div>
+<!-- Bottom Compact Section: Quick History Strip -->
+<div class="glass-card rounded-2xl border border-white/10 p-4" data-purpose="quick-history-strip">
+<div class="flex items-center justify-between mb-2.5">
+<span class="text-xs font-semibold text-rose-200/90 tracking-wide">Xem nhanh lịch sử gần đây</span>
+<span class="text-[11px] text-zinc-400 hover:text-rose-200 cursor-pointer">Xem tất cả →</span>
+</div>
+<!-- Strip of 4 Date Chips -->
+<div class="grid grid-cols-4 gap-2">
+<!-- 28/11 -->
+<button class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-rose-400/30 flex flex-col items-center gap-1 transition-all text-center" type="button">
+<span class="text-xs font-medium text-rose-100">28/11</span>
+<div class="flex items-center gap-1 text-[10px] text-emerald-400">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+<span>5/5</span>
+</div>
+</button>
+<!-- 27/11 -->
+<button class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 flex flex-col items-center gap-1 transition-all text-center" type="button">
+<span class="text-xs font-medium text-rose-100">27/11</span>
+<div class="flex items-center gap-1 text-[10px] text-rose-300">
+<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+<span>4/5</span>
+</div>
+</button>
+<!-- 26/11 -->
+<button class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 flex flex-col items-center gap-1 transition-all text-center" type="button">
+<span class="text-xs font-medium text-rose-100">26/11</span>
+<div class="flex items-center gap-1 text-[10px] text-emerald-400">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+<span>5/5</span>
+</div>
+</button>
+<!-- 25/11 -->
+<button class="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 flex flex-col items-center gap-1 transition-all text-center opacity-70" type="button">
+<span class="text-xs font-medium text-zinc-300">25/11</span>
+<div class="flex items-center gap-1 text-[10px] text-zinc-400">
+<span class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+<span>3/5</span>
+</div>
+</button>
+</div>
+</div>
+</section>
+<!-- END: RightColumnCareChecklist -->
+</div>
+</div>
+<!-- END: ModalBody -->
+<!-- BEGIN: ModalFooter Subtle Status Strip -->
+<footer class="px-7 py-3 border-t border-rose-300/10 bg-black/40 flex items-center justify-between text-[11px] text-rose-200/50 flex-shrink-0">
+<div class="flex items-center gap-2">
+<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+<span>Đã kết nối trực tiếp hai thiết bị (Huy &amp; Yên)</span>
+</div>
+<div>
+<span>Yêu Mỗi Ngày • Lưu lại từng khoảnh khắc bình yên</span>
+</div>
+</footer>
+<!-- END: ModalFooter -->
+</main>
+</div>
+<!-- END: Modal Dialog Overlay -->
+<!-- BEGIN: Interactive Micro-behavior Scripts -->
+<script data-purpose="toggle-persona-and-reactions">
+    document.addEventListener('DOMContentLoaded', () => {
+      // Small visual feedback for reaction clicks
+      const reactionButtons = document.querySelectorAll('article button');
+      reactionButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          btn.classList.add('scale-110');
+          setTimeout(() => btn.classList.remove('scale-110'), 150);
+        });
+      });
+
+      // Mood chips selection behavior
+      const moodChips = document.querySelectorAll('[data-purpose="mood-selector"] button');
+      moodChips.forEach(chip => {
+        chip.addEventListener('click', () => {
+          moodChips.forEach(c => {
+            c.className = "px-3 py-1.5 rounded-xl text-xs font-medium bg-white/5 border border-white/5 text-zinc-300 hover:bg-white/10 hover:border-rose-300/20 transition-all flex items-center gap-1.5";
+          });
+          chip.className = "px-3 py-1.5 rounded-xl text-xs font-medium bg-rose-500/25 border border-rose-400/50 text-rose-100 flex items-center gap-1.5 shadow-sm";
+        });
+      });
+    });
+  </script>
+<!-- END: Interactive Micro-behavior Scripts -->
+</body></html>

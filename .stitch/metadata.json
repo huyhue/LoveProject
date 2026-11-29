@@ -1,0 +1,68 @@
+{
+  "projectId": "5498110590204740628",
+  "projectName": "projects/5498110590204740628",
+  "title": "Yêu Mỗi Ngày — Gia Huy & Thanh Yên",
+  "designSystem": {
+    "assetId": "2612538691532284664",
+    "name": "assets/2612538691532284664",
+    "displayName": "Nocturne Rose / Yêu Mỗi Ngày — Warm Glassmorphism",
+    "colorMode": "DARK",
+    "headlineFont": "NOTO_SERIF",
+    "bodyFont": "BE_VIETNAM_PRO",
+    "primaryColor": "#F4A29E",
+    "secondaryColor": "#F6C28B",
+    "tertiaryColor": "#FFF8F2",
+    "neutralColor": "#1E1418",
+    "roundness": "ROUND_EIGHT"
+  },
+  "screens": [
+    {
+      "screenId": "1b90e38c45cc4091b4de8a370ef48218",
+      "slug": "01-main-ambient-canvas-desktop",
+      "title": "Yêu Mỗi Ngày — Canvas Chính (Desktop)",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/01-main-ambient-canvas-desktop.png",
+      "htmlFile": ".stitch/designs/01-main-ambient-canvas-desktop.html"
+    },
+    {
+      "screenId": "c8c17a6ec5f94b2d9baf70d5a18f626f",
+      "slug": "01-main-ambient-canvas-mobile",
+      "title": "Yêu Mỗi Ngày — Canvas Mobile",
+      "deviceType": "MOBILE",
+      "screenshotFile": ".stitch/designs/01-main-ambient-canvas-mobile.png",
+      "htmlFile": ".stitch/designs/01-main-ambient-canvas-mobile.html"
+    },
+    {
+      "screenId": "ef0bd13bed264934b3702fa741eb6ddb",
+      "slug": "02-daily-love-note-checklist-desktop",
+      "title": "Yêu Mỗi Ngày — Lời nhắn & Quan tâm",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/02-daily-love-note-checklist-desktop.png",
+      "htmlFile": ".stitch/designs/02-daily-love-note-checklist-desktop.html"
+    },
+    {
+      "screenId": "65c2805a5cec48bd8426e139e5121e5d",
+      "slug": "03-music-theme-customizer-desktop",
+      "title": "Yêu Mỗi Ngày — Âm nhạc & Không gian cảm xúc",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/03-music-theme-customizer-desktop.png",
+      "htmlFile": ".stitch/designs/03-music-theme-customizer-desktop.html"
+    },
+    {
+      "screenId": "7949517841574449957484495f52219d",
+      "slug": "04-memory-timeline-love-jar-desktop",
+      "title": "Yêu Mỗi Ngày — Kỷ niệm & Chiếc Lọ Yêu Thương",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/04-memory-timeline-love-jar-desktop.png",
+      "htmlFile": ".stitch/designs/04-memory-timeline-love-jar-desktop.html"
+    },
+    {
+      "screenId": "1c0c21866c144664bf1a0b884da4723e",
+      "slug": "05-passcode-gate-settings-desktop",
+      "title": "Yêu Mỗi Ngày — Mở Khóa & Cài Đặt Không Gian",
+      "deviceType": "DESKTOP",
+      "screenshotFile": ".stitch/designs/05-passcode-gate-settings-desktop.png",
+      "htmlFile": ".stitch/designs/05-passcode-gate-settings-desktop.html"
+    }
+  ]
+}
