@@ -1,14 +1,14 @@
 # TECH_ARCHITECTURE — Yêu Mỗi Ngày (Gia Huy & Thanh Yên)
 
-**Phiên bản:** 1.0  
+**Phiên bản:** 2.0 (Supabase Cloud Sync + Realtime)  
 **Ngày cập nhật:** 29/11/2026  
-**Tech Stack:** React 19 (hoặc 18+) · Vite · TypeScript · Tailwind CSS · Lucide React · Web Audio API · YouTube IFrame API
+**Tech Stack:** React 19 · Vite · TypeScript · Tailwind CSS · Lucide React · Supabase (PostgreSQL + Realtime + RLS) · Web Audio API · YouTube IFrame API
 
 ---
 
 ## 1. Kiến trúc tổng thể (System Architecture)
 
-Ứng dụng được thiết kế theo mô hình **100% Client-Side Single Page Application (SPA)**, triển khai dạng tệp tĩnh (Static Hosting trên Vercel / Netlify / Cloudflare Pages / GitHub Pages). Không sử dụng máy chủ backend hay cơ sở dữ liệu từ xa.
+Ứng dụng sử dụng mô hình **SPA kết hợp Supabase Cloud Database & Realtime (`https://uyrtqqjujmflenjydgbh.supabase.co`)**, giúp **Gia Huy** và **Thanh Yên** đồng bộ dữ liệu trực tiếp giữa nhiều thiết bị/trình duyệt, vẫn giữ nguyên cơ chế **mở xem tức thì (Read-only)** và **mở khóa viết bằng Mã bí mật chung**. `localStorage` đóng vai trò bộ nhớ đệm (cache) và dự phòng khi mất mạng.
 
 ```text
 +-------------------------------------------------------------------+
@@ -23,15 +23,16 @@
 |                |                                |                 |
 |  +-------------v--------------------------------v--------------+  |
 |  | State & Domain Layer (React Context + Custom Hooks)         |  |
-|  | - AuthGateContext (Passcode + Active Persona)               |  |
-|  | - LoveAppContext (Settings, DailyLog, Memories, LoveJar)    |  |
-|  | - DailyRolloverService (Auto 00:00 reset & archive)         |  |
+|  | - AuthGateContext (Passcode SHA-256 + x-passcode-hash)      |  |
+|  | - LoveAppContext (Supabase Fetch, Mutations, Realtime Sync) |  |
+|  | - DailyRolloverService (RPC ensure_daily_rollover at 00:00) |  |
 |  +-----------------------------+-------------------------------+  |
 |                                |                                  |
 |  +-----------------------------v-------------------------------+  |
 |  | Persistence Layer                                           |  |
-|  | - localStorage (App state, compressed Base64 images)        |  |
-|  | - sessionStorage (Unlocked write session flag)              |  |
+|  | - Supabase PostgreSQL + Realtime (Primary Source of Truth)  |  |
+|  | - localStorage (Offline cache / Export-Import JSON backup)  |  |
+|  | - sessionStorage (Unlocked session flag & passcode hash)    |  |
 |  +-------------------------------------------------------------+  |
 +-------------------------------------------------------------------+
 ```
@@ -82,10 +83,16 @@ src/
 
 ## 3. Thiết kế dữ liệu & Lưu trữ (Data Schema & Persistence)
 
-### 3.1. Khóa lưu trữ (Storage Keys)
-- `localStorage['ymn_app_state_v1']`: Lưu toàn bộ trạng thái ứng dụng dưới dạng JSON có phiên bản (`schemaVersion: 1`).
-- `sessionStorage['ymn_write_unlocked']`: Lưu trạng thái đã mở khóa mã bí mật trong phiên làm việc hiện tại (`'true' | 'false'`).
-- `sessionStorage['ymn_active_persona']`: Lưu danh tính đang chọn (`'gia_huy' | 'thanh_yen'`).
+### 3.1. Khóa lưu trữ & Bảng dữ liệu Supabase (Database & Storage Keys)
+- **Supabase Tables (`public` schema):**
+  - `couple_spaces`: Thông tin cặp đôi (`slug`, `partner_a_name`, `partner_b_name`, `start_date`, `is_default_passcode`, `music_config`, `theme_config`).
+  - `space_secrets`: Lưu `passcode_hash` (SHA-256) tách riêng, khóa hoàn toàn `SELECT` trực tiếp từ client (chỉ kiểm tra/cập nhật qua RPC `SECURITY DEFINER`: `verify_space_passcode`, `change_space_passcode`).
+  - `custom_milestones`, `care_templates`, `daily_rollover_days`, `daily_checklist_items`, `daily_love_notes`, `memories`, `love_jar_slips`: Bật **Row Level Security (RLS)** cho phép đọc công khai (`SELECT`) ở chế độ xem và yêu cầu header `x-passcode-hash` hợp lệ (`is_space_unlocked(space_id)`) cho mọi thao tác ghi/sửa/xóa, đồng thời bật **Supabase Realtime**.
+- **Client Cache & Session Keys:**
+  - `localStorage['ymn_app_state_v1']`: Bộ nhớ đệm cục bộ giúp hiển thị tức thì và dự phòng khi mất mạng.
+  - `sessionStorage['ymn_write_unlocked']`: Lưu trạng thái đã mở khóa mã bí mật trong phiên làm việc hiện tại (`'true' | 'false'`).
+  - `sessionStorage['ymn_passcode_hash']`: Lưu mã băm SHA-256 của phiên đã mở khóa để gửi kèm header `x-passcode-hash` khi gọi Supabase RLS.
+  - `sessionStorage['ymn_active_persona']`: Lưu danh tính đang chọn (`'gia_huy' | 'thanh_yen'`).
 
 ### 3.2. TypeScript Schema (`src/types/app.ts`)
 

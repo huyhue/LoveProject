@@ -104,3 +104,20 @@ Chia thành 6 bước tăng dần (incremental slices), đã triển khai đầy
 - [ ] Kiểm thử tương tác trực tiếp trên Chrome thật (`chrome://inspect/#remote-debugging` chưa bật trên máy hiện tại — chạy `npm run dev` để xem trực tiếp trên Desktop `1440×900` và Mobile `390×844`).
 - [ ] Deploy static thư mục `dist/` lên **Vercel / Netlify / Cloudflare Pages**.
 
+---
+
+## Giai đoạn 5: Nâng cấp Supabase Cloud Database & Realtime Sync (Đã hoàn thành)
+- **Supabase Project:** `loveproject` (`https://uyrtqqjujmflenjydgbh.supabase.co`, project ref `uyrtqqjujmflenjydgbh`).
+- [x] **Database Migrations & Security (RLS + RPC):**
+  - Tạo 9 bảng chuẩn hóa: `couple_spaces`, `space_secrets` (tách riêng `passcode_hash`, khóa hoàn toàn truy cập trực tiếp), `custom_milestones`, `care_templates`, `daily_rollover_days`, `daily_checklist_items`, `daily_love_notes`, `memories`, `love_jar_slips`.
+  - Bật RLS cho phép đọc không cần đăng nhập (`Chế độ xem`) và kiểm tra header `x-passcode-hash` qua `is_space_unlocked(space_id)` cho mọi thao tác ghi/sửa/xóa.
+  - Tạo các RPC `SECURITY DEFINER`: `verify_space_passcode`, `change_space_passcode`, `ensure_daily_rollover`.
+  - Bật **Supabase Realtime** và nạp sẵn dữ liệu mẫu (`gia-huy-thanh-yen`, mã mặc định `1402`).
+- [x] **Tích hợp Frontend & Offline Cache:**
+  - Tạo [supabaseClient.ts](./src/services/supabaseClient.ts), [supabaseRepository.ts](./src/services/supabaseRepository.ts), [.env.example](./.env.example).
+  - Cập nhật [AuthGateContext.tsx](./src/context/AuthGateContext.tsx), [LoveAppContext.tsx](./src/context/LoveAppContext.tsx), [TopBar.tsx](./src/components/layout/TopBar.tsx), [PasscodeModal.tsx](./src/features/settings/PasscodeModal.tsx), [SettingsModal.tsx](./src/features/settings/SettingsModal.tsx) hỗ trợ đồng bộ Realtime 2 chiều, giữ `localStorage` làm bộ nhớ đệm mở nhanh/ngoại tuyến.
+- [x] **Cập nhật tài liệu & kiểm thử:**
+  - Cập nhật [TECH_ARCHITECTURE.md](./TECH_ARCHITECTURE.md) (v2.0) và [PRD.md](./PRD.md).
+  - `npm test` (13/13 tests pass), `npm run build` (`tsc --noEmit && vite build` pass), và kiểm tra trực tiếp Supabase DB/RPC/RLS thành công (`42501` chặn ghi khi chưa mở khóa, ghi/xóa thành công khi có `x-passcode-hash`).
+
+s

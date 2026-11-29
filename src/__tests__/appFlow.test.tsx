@@ -1,7 +1,36 @@
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+
+vi.mock('../services/supabaseRepository', async () => {
+  const { createSeedState } = await import('../services/seedData');
+  const { sha256Sync } = await import('../services/cryptoService');
+  return {
+    fetchLoveSpaceFromSupabase: vi.fn(async () => ({
+      spaceId: 'test-space-uuid',
+      appState: createSeedState(new Date()),
+    })),
+    verifyPasscodeOnSupabase: vi.fn(async (_id: string, hash: string) => hash === sha256Sync('0122')),
+    changePasscodeOnSupabase: vi.fn(async () => true),
+    insertDailyNoteDb: vi.fn(async () => {}),
+    togglePinDailyNoteDb: vi.fn(async () => {}),
+    deleteDailyNoteDb: vi.fn(async () => {}),
+    updateChecklistCompletedByDb: vi.fn(async () => {}),
+    insertAdHocChecklistItemDb: vi.fn(async () => {}),
+    deleteChecklistItemDb: vi.fn(async () => {}),
+    syncCareTemplatesDb: vi.fn(async () => {}),
+    insertMemoryDb: vi.fn(async () => {}),
+    deleteMemoryDb: vi.fn(async () => {}),
+    insertLoveJarSlipDb: vi.fn(async () => {}),
+    deleteLoveJarSlipDb: vi.fn(async () => {}),
+    updateCoupleSpaceDb: vi.fn(async () => {}),
+    insertCustomMilestoneDb: vi.fn(async () => {}),
+    deleteCustomMilestoneDb: vi.fn(async () => {}),
+    importBackupToSupabaseDb: vi.fn(async () => {}),
+    subscribeToSpaceChanges: vi.fn(() => () => {}),
+  };
+});
 
 describe('App UI Integration Flow', () => {
   let container: HTMLDivElement;
@@ -22,12 +51,15 @@ describe('App UI Integration Flow', () => {
     container.remove();
   });
 
-  it('renders seed centerpiece in Read-only mode, unlocks via passcode 1402, and pins a new Daily Love Note', async () => {
+  it('renders seed centerpiece in Read-only mode, unlocks via passcode 0122, and pins a new Daily Love Note', async () => {
     await act(async () => {
       root.render(<App />);
     });
 
-    expect(container.textContent).toContain('365 Ngày');
+    const { calculateDaysTogether } = await import('../services/dateCalculator');
+    const expectedDays = calculateDaysTogether('2026-05-18', new Date());
+    expect(container.textContent).toContain(`${expectedDays} Ngày`);
+    expect(container.textContent).toContain('18/05/2026');
     expect(container.textContent).toContain('Gia Huy');
     expect(container.textContent).toContain('Thanh Yên');
     expect(container.textContent).toContain('Chế độ xem');
@@ -47,8 +79,8 @@ describe('App UI Integration Flow', () => {
     const pinInput = container.querySelector('input[type="password"]') as HTMLInputElement;
     expect(pinInput).toBeTruthy();
 
-    // Simulate entering default passcode 1402 via keypad buttons
-    for (const digit of ['1', '4', '0', '2']) {
+    // Simulate entering default passcode 0122 via keypad buttons
+    for (const digit of ['0', '1', '2', '2']) {
       const keyBtn = Array.from(container.querySelectorAll('button')).find(
         (b) => b.textContent?.trim() === digit,
       );

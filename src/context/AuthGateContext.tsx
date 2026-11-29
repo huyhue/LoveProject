@@ -1,39 +1,43 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
-import { verifyPasscode } from '../services/cryptoService';
+import { hashPasscode, verifyPasscode } from '../services/cryptoService';
+import { verifyPasscodeOnSupabase } from '../services/supabaseRepository';
 import { PersonaId } from '../types/app';
 
 const SESSION_UNLOCKED_KEY = 'ymn_write_unlocked';
 const SESSION_PERSONA_KEY = 'ymn_active_persona';
+const SESSION_PASSCODE_HASH_KEY = 'ymn_passcode_hash';
 
 interface AuthGateContextValue {
   isUnlocked: boolean;
   activePersona: PersonaId;
+  passcodeHash: string | null;
   isPasscodeModalOpen: boolean;
   openPasscodeModal: () => void;
   closePasscodeModal: () => void;
   switchPersona: (persona: PersonaId) => void;
-  unlockWithPasscode: (passcode: string, storedHash: string, persona?: PersonaId) => Promise<boolean>;
+  unlockWithPasscode: (
+    passcode: string,
+    storedHash: string,
+    persona?: PersonaId,
+    spaceId?: string | null,
+  ) => Promise<boolean>;
+  updateSessionPasscodeHash: (newHash: string) => void;
   lock: () => void;
   requireWriteAccess: (action: () => void) => void;
 }
 
 const AuthGateContext = createContext<AuthGateContextValue | null>(null);
 
-function readSessionBool(key: string): boolean {
+function readSessionString(key: string): string | null {
   try {
-    return sessionStorage.getItem(key) === 'true';
+    return sessionStorage.getItem(key);
   } catch {
-    return false;
+    return null;
   }
 }
 
 function readSessionPersona(): PersonaId {
-  try {
-    const val = sessionStorage.getItem(SESSION_PERSONA_KEY);
-    return val === 'thanh_yen' ? 'thanh_yen' : 'gia_huy';
-  } catch {
-    return 'gia_huy';
-  }
+  return readSessionString(SESSION_PERSONA_KEY) === 'thanh_yen' ? 'thanh_yen' : 'gia_huy';
 }
 
 export interface AuthGateProviderProps {
@@ -41,7 +45,14 @@ export interface AuthGateProviderProps {
 }
 
 export function AuthGateProvider({ children }: AuthGateProviderProps) {
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => readSessionBool(SESSION_UNLOCKED_KEY));
+  const [passcodeHash, setPasscodeHash] = useState<string | null>(() =>
+    readSessionString(SESSION_PASSCODE_HASH_KEY),
+  );
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(
+    () =>
+      readSessionString(SESSION_UNLOCKED_KEY) === 'true' &&
+      Boolean(readSessionString(SESSION_PASSCODE_HASH_KEY)),
+  );
   const [activePersona, setActivePersona] = useState<PersonaId>(() => readSessionPersona());
   const [isPasscodeModalOpen, setIsPasscodeModalOpen] = useState(false);
   const pendingActionRef = useRef<(() => void) | null>(null);
@@ -60,18 +71,47 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
     try {
       sessionStorage.setItem(SESSION_PERSONA_KEY, persona);
     } catch {
-      // Ignore storage errors in restricted browsing modes
+      // Ignore storage errors
+    }
+  }, []);
+
+  const updateSessionPasscodeHash = useCallback((newHash: string) => {
+    setPasscodeHash(newHash);
+    try {
+      sessionStorage.setItem(SESSION_PASSCODE_HASH_KEY, newHash);
+    } catch {
+      // Ignore
     }
   }, []);
 
   const unlockWithPasscode = useCallback(
-    async (passcode: string, storedHash: string, persona?: PersonaId): Promise<boolean> => {
-      const valid = await verifyPasscode(passcode, storedHash);
+    async (
+      passcode: string,
+      storedHash: string,
+      persona?: PersonaId,
+      spaceId?: string | null,
+    ): Promise<boolean> => {
+      const candidateHash = await hashPasscode(passcode);
+      let valid = false;
+
+      if (spaceId) {
+        try {
+          valid = await verifyPasscodeOnSupabase(spaceId, candidateHash);
+        } catch {
+          // Offline fallback if local hash exists
+          valid = storedHash ? await verifyPasscode(passcode, storedHash) : false;
+        }
+      } else {
+        valid = await verifyPasscode(passcode, storedHash);
+      }
+
       if (!valid) return false;
 
       setIsUnlocked(true);
+      setPasscodeHash(candidateHash);
       try {
         sessionStorage.setItem(SESSION_UNLOCKED_KEY, 'true');
+        sessionStorage.setItem(SESSION_PASSCODE_HASH_KEY, candidateHash);
       } catch {
         // Ignore
       }
@@ -91,8 +131,10 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
 
   const lock = useCallback(() => {
     setIsUnlocked(false);
+    setPasscodeHash(null);
     try {
       sessionStorage.setItem(SESSION_UNLOCKED_KEY, 'false');
+      sessionStorage.removeItem(SESSION_PASSCODE_HASH_KEY);
     } catch {
       // Ignore
     }
@@ -115,11 +157,13 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
       value={{
         isUnlocked,
         activePersona,
+        passcodeHash,
         isPasscodeModalOpen,
         openPasscodeModal,
         closePasscodeModal,
         switchPersona,
         unlockWithPasscode,
+        updateSessionPasscodeHash,
         lock,
         requireWriteAccess,
       }}

@@ -146,10 +146,10 @@ describe('storageService & cryptoService', () => {
   });
 
   it('hashes and verifies passcodes consistently across SubtleCrypto and sync fallback', async () => {
-    const syncHash = sha256Sync('1402');
-    const asyncHash = await hashPasscode('1402');
+    const syncHash = sha256Sync('0122');
+    const asyncHash = await hashPasscode('0122');
     expect(asyncHash).toBe(syncHash);
-    expect(await verifyPasscode('1402', asyncHash)).toBe(true);
+    expect(await verifyPasscode('0122', asyncHash)).toBe(true);
     expect(await verifyPasscode('9999', asyncHash)).toBe(false);
   });
 });

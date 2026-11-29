@@ -50,6 +50,63 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes snowFall {
+  0% {
+    transform: translate3d(0, -8vh, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(18px, 50vh, 0);
+  }
+  88% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate3d(-14px, 108vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes petalFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(34px, 50vh, 0) rotate(140deg);
+  }
+  88% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(-22px, 108vh, 0) rotate(290deg);
+    opacity: 0;
+  }
+}
+
+@keyframes starDrift {
+  0% {
+    transform: translate3d(10vw, -10vh, 0) rotate(-35deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(-35vw, 95vh, 0) rotate(-35deg);
+    opacity: 0;
+  }
+}
+
 /* Custom warm subtle scrollbar inside drawers */
 .warm-scroll::-webkit-scrollbar {
   width: 6px;

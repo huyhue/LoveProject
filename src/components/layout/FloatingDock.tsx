@@ -1,4 +1,4 @@
-import { BookHeart, CloudRain, HeartHandshake, Music2, Palette, Pause, Play, Sparkles } from 'lucide-react';
+import { BookHeart, HeartHandshake, Music2, Palette, Pause, Play, Sparkles } from 'lucide-react';
 import { ActivePanel } from '../../types/app';
 
 export interface FloatingDockProps {
@@ -7,13 +7,11 @@ export interface FloatingDockProps {
   readonly trackTitle: string;
   readonly isYouTubePlaying: boolean;
   readonly onToggleYouTubePlay: () => void;
-  readonly isRainActive: boolean;
-  readonly onToggleRainQuick: () => void;
 }
 
 const NAV_ITEMS: { id: Exclude<ActivePanel, 'none' | 'settings'>; label: string; shortLabel: string; icon: typeof HeartHandshake }[] = [
   { id: 'daily_care', label: 'Lời nhắn & Checklist', shortLabel: 'Lời nhắn', icon: HeartHandshake },
-  { id: 'music_theme', label: 'Nhạc & Âm thanh', shortLabel: 'Âm nhạc', icon: Music2 },
+  { id: 'music_theme', label: 'Âm nhạc', shortLabel: 'Âm nhạc', icon: Music2 },
   { id: 'memory_jar', label: 'Kỷ niệm & Love Jar', shortLabel: 'Love Jar', icon: BookHeart },
 ];
 
@@ -23,11 +21,12 @@ export function FloatingDock({
   trackTitle,
   isYouTubePlaying,
   onToggleYouTubePlay,
-  isRainActive,
-  onToggleRainQuick,
 }: FloatingDockProps) {
   return (
-    <div className="relative z-20 mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6 sm:pb-6">
+    <div
+      className="relative z-20 mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6 sm:pb-6"
+      style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+    >
       {/* Desktop Floating Pill Dock */}
       <div className="hidden justify-center md:flex">
         <nav
@@ -44,26 +43,13 @@ export function FloatingDock({
             >
               {isYouTubePlaying ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
             </button>
-            <div className="max-w-[155px]">
+            <div className="max-w-[175px]">
               <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-secondary">
                 <Sparkles className="h-2.5 w-2.5" />
                 <span>{isYouTubePlaying ? 'Đang phát' : 'Sẵn sàng'}</span>
               </div>
               <p className="truncate text-xs font-medium text-tertiary">{trackTitle}</p>
             </div>
-            <button
-              type="button"
-              onClick={onToggleRainQuick}
-              title={isRainActive ? 'Tắt tiếng mưa rơi' : 'Bật tiếng mưa rơi thư giãn'}
-              aria-label="Bật tắt tiếng mưa rơi"
-              className={`flex h-9 w-9 items-center justify-center rounded-full border transition active:scale-95 ${
-                isRainActive
-                  ? 'border-secondary/60 bg-secondary/20 text-secondary'
-                  : 'border-white/10 bg-white/5 text-on-surface-variant hover:text-tertiary'
-              }`}
-            >
-              <CloudRain className="h-4 w-4" />
-            </button>
           </div>
 
           <div className="h-7 w-px bg-white/15" />
@@ -105,18 +91,9 @@ export function FloatingDock({
       <div className="flex flex-col gap-2.5 md:hidden">
         <div className="glass-card flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onToggleRainQuick}
-              aria-label="Bật tắt tiếng mưa"
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${
-                isRainActive
-                  ? 'border-secondary/60 bg-secondary/20 text-secondary'
-                  : 'border-white/10 bg-white/5 text-on-surface-variant'
-              }`}
-            >
-              <CloudRain className="h-4 w-4" />
-            </button>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-primary">
+              <Music2 className="h-4 w-4" />
+            </div>
             <div className="min-w-0">
               <p className="truncate text-xs font-medium text-tertiary">{trackTitle}</p>
               <p className="text-[11px] text-on-surface-variant">

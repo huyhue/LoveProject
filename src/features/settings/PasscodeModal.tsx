@@ -11,7 +11,7 @@ export function PasscodeModal() {
     activePersona,
     unlockWithPasscode,
   } = useAuthGate();
-  const { state, showToast } = useLoveApp();
+  const { state, spaceId, showToast } = useLoveApp();
 
   const [selectedPersona, setSelectedPersona] = useState<PersonaId>(activePersona);
   const [pin, setPin] = useState('');
@@ -42,7 +42,7 @@ export function PasscodeModal() {
     }
     setSubmitting(true);
     setErrorMsg('');
-    const ok = await unlockWithPasscode(pin, state.profile.passcodeHash, selectedPersona);
+    const ok = await unlockWithPasscode(pin, state.profile.passcodeHash, selectedPersona, spaceId);
     setSubmitting(false);
 
     if (!ok) {
@@ -161,12 +161,6 @@ export function PasscodeModal() {
         {errorMsg && (
           <p className="mt-2 rounded-xl bg-error-container/40 px-3 py-2 text-xs text-on-error-container">
             {errorMsg}
-          </p>
-        )}
-
-        {state.profile.isDefaultPasscode && (
-          <p className="mt-3 rounded-xl border border-secondary/25 bg-secondary/10 px-3 py-2 text-[11px] text-secondary">
-            Gợi ý lần đầu: Mã mặc định là <strong className="tabular-nums">1402</strong> (bạn có thể đổi trong Cài đặt).
           </p>
         )}
 

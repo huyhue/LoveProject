@@ -1,11 +1,31 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useAmbientAudio } from '../hooks/useAmbientAudio';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTimeOfDay } from '../hooks/useTimeOfDay';
 import { useYouTubePlayer, UseYouTubePlayerResult } from '../hooks/useYouTubePlayer';
 import { hashPasscode } from '../services/cryptoService';
 import { ensureTodayRecord } from '../services/rolloverService';
 import { createSeedState } from '../services/seedData';
 import { getStorageUsage, loadAppState, saveAppState, StorageUsageInfo } from '../services/storageService';
+import { isSupabaseConfigured } from '../services/supabaseClient';
+import {
+  changePasscodeOnSupabase,
+  deleteChecklistItemDb,
+  deleteCustomMilestoneDb,
+  deleteDailyNoteDb,
+  deleteLoveJarSlipDb,
+  deleteMemoryDb,
+  fetchLoveSpaceFromSupabase,
+  importBackupToSupabaseDb,
+  insertAdHocChecklistItemDb,
+  insertCustomMilestoneDb,
+  insertDailyNoteDb,
+  insertLoveJarSlipDb,
+  insertMemoryDb,
+  subscribeToSpaceChanges,
+  syncCareTemplatesDb,
+  togglePinDailyNoteDb,
+  updateChecklistCompletedByDb,
+  updateCoupleSpaceDb,
+} from '../services/supabaseRepository';
 import {
   ActivePanel,
   CareTemplateItem,
@@ -27,8 +47,12 @@ export interface ToastMessage {
   text: string;
 }
 
+export type SyncStatus = 'syncing' | 'synced' | 'offline';
+
 interface LoveAppContextValue {
   state: LoveAppState;
+  spaceId: string | null;
+  syncStatus: SyncStatus;
   now: Date;
   todayKey: string;
   activePanel: ActivePanel;
@@ -60,10 +84,9 @@ interface LoveAppContextValue {
   addLoveJarSlip: (category: LoveJarCategory, content: string) => void;
   deleteLoveJarSlip: (id: string) => void;
 
-  // Music & Ambient
+  // Music
   activeTrack: YouTubeTrack | undefined;
   youtubePlayer: UseYouTubePlayerResult;
-  isAmbientPlaying: boolean;
   selectTrack: (trackId: string, autoPlay?: boolean) => void;
   nextTrack: () => void;
   prevTrack: () => void;
@@ -71,13 +94,14 @@ interface LoveAppContextValue {
   removeCustomTrack: (trackId: string) => void;
   setYoutubeVolume: (vol: number) => void;
   toggleLoop: () => void;
-  setAmbientVolume: (channel: 'rain' | 'ocean' | 'fireplace', vol: number) => void;
 
-  // Theme Customizer (Read-only preview allowed; persist when unlocked)
+  // Theme Customizer
   effectiveTheme: ThemeConfig;
   selectTheme: (themeId: ThemeId) => void;
   setCustomBackground: (imageBase64: string) => void;
-  updateThemeVisuals: (patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles'>>) => void;
+  updateThemeVisuals: (
+    patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles' | 'particleEffect'>>,
+  ) => void;
 
   // Settings & Backup
   updateProfile: (patch: { partnerAName: string; partnerBName: string; startDate: string }) => void;
@@ -95,12 +119,17 @@ export interface LoveAppProviderProps {
 }
 
 export function LoveAppProvider({ children }: LoveAppProviderProps) {
-  const { isUnlocked, activePersona } = useAuthGate();
+  const { isUnlocked, activePersona, passcodeHash, updateSessionPasscodeHash } = useAuthGate();
   const { now, todayKey } = useTimeOfDay();
   const [state, setState] = useState<LoveAppState>(() => loadAppState(new Date()));
+  const [spaceId, setSpaceId] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
   const [previewTheme, setPreviewTheme] = useState<ThemeConfig | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     setToast({ id: Date.now(), type, text });
@@ -114,7 +143,41 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Auto rollover when midnight passes while app is open
+  const refreshFromSupabase = useCallback(async (currentDayKey: string) => {
+    if (!isSupabaseConfigured()) {
+      setSyncStatus('offline');
+      return;
+    }
+    try {
+      const { spaceId: remoteSpaceId, appState } = await fetchLoveSpaceFromSupabase(currentDayKey);
+      setSpaceId(remoteSpaceId);
+      setState(appState);
+      saveAppState(appState);
+      setSyncStatus('synced');
+    } catch {
+      setSyncStatus('offline');
+    }
+  }, []);
+
+  // Initial load from Supabase & Realtime subscription
+  useEffect(() => {
+    let active = true;
+    refreshFromSupabase(todayKey);
+
+    return () => {
+      active = false;
+      void active;
+    };
+  }, [refreshFromSupabase, todayKey]);
+
+  useEffect(() => {
+    if (!spaceId) return;
+    return subscribeToSpaceChanges(spaceId, () => {
+      refreshFromSupabase(todayKey);
+    });
+  }, [spaceId, refreshFromSupabase, todayKey]);
+
+  // Local midnight rollover fallback
   useEffect(() => {
     setState((prev) => {
       const { state: rolled, didRollover } = ensureTodayRecord(prev, now);
@@ -125,43 +188,55 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     });
   }, [todayKey, now]);
 
-  // Clear temporary preview theme when unlocking
   useEffect(() => {
     if (isUnlocked) {
       setPreviewTheme(null);
     }
   }, [isUnlocked]);
 
-  const persistUpdate = useCallback(
-    (updater: (prev: LoveAppState) => LoveAppState, successMessage?: string): boolean => {
-      let nextStateRef: LoveAppState | null = null;
+  const persistLocalUpdate = useCallback(
+    (updater: (prev: LoveAppState) => LoveAppState, successMessage?: string): LoveAppState | null => {
+      let updated: LoveAppState | null = null;
       let saveFailed = false;
 
       setState((prev) => {
         const next = updater(prev);
+        updated = next;
         const result = saveAppState(next);
-        if (!result.ok) {
+        if (!result.ok && result.error === 'QUOTA_EXCEEDED') {
           saveFailed = true;
-          return prev;
         }
-        nextStateRef = next;
         return next;
       });
 
       if (saveFailed) {
         showToast(
-          'Bộ nhớ trình duyệt đã đầy (~5MB). Hãy xuất bản sao lưu JSON hoặc xóa bớt ảnh cũ trong Kỷ niệm.',
-          'error',
+          'Bộ nhớ đệm cục bộ sắp đầy, dữ liệu vẫn đang được đồng bộ lên Supabase.',
+          'info',
         );
-        return false;
-      }
-
-      if (nextStateRef && successMessage) {
+      } else if (successMessage) {
         showToast(successMessage, 'success');
       }
-      return true;
+      return updated;
     },
     [showToast],
+  );
+
+  const runRemoteMutation = useCallback(
+    (task: (sid: string, hash: string) => Promise<void>) => {
+      if (!spaceId || !passcodeHash) return;
+      setSyncStatus('syncing');
+      task(spaceId, passcodeHash)
+        .then(() => setSyncStatus('synced'))
+        .catch((err) => {
+          setSyncStatus('offline');
+          showToast(
+            `Không đồng bộ được lên Supabase: ${err instanceof Error ? err.message : 'Lỗi kết nối'}`,
+            'error',
+          );
+        });
+    },
+    [spaceId, passcodeHash, showToast],
   );
 
   const getPartnerName = useCallback(
@@ -175,22 +250,21 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       const trimmed = content.trim();
       if (!trimmed) return;
 
-      persistUpdate((prev) => {
+      const newNote = {
+        id: `note-${Date.now()}`,
+        author: activePersona,
+        content: trimmed,
+        mood,
+        pinnedToCenter: pinned,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate((prev) => {
         const ensured = ensureTodayRecord(prev, new Date()).state;
         const record = ensured.dailyLogs[todayKey];
         const existingNotes = pinned
           ? record.notes.map((n) => ({ ...n, pinnedToCenter: false }))
           : record.notes;
-
-        const newNote = {
-          id: `note-${Date.now()}`,
-          author: activePersona,
-          content: trimmed,
-          mood,
-          pinnedToCenter: pinned,
-          createdAt: new Date().toISOString(),
-        };
-
         return {
           ...ensured,
           dailyLogs: {
@@ -202,13 +276,18 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           },
         };
       }, 'Đã gửi lời nhắn yêu thương!');
+
+      runRemoteMutation((sid, hash) => insertDailyNoteDb(sid, hash, todayKey, newNote, pinned));
     },
-    [activePersona, persistUpdate, todayKey],
+    [activePersona, persistLocalUpdate, runRemoteMutation, todayKey],
   );
 
   const pinDailyNote = useCallback(
     (dateKey: string, noteId: string) => {
-      persistUpdate((prev) => {
+      const current = stateRef.current.dailyLogs[dateKey]?.notes.find((n) => n.id === noteId);
+      const nextPinned = !(current?.pinnedToCenter ?? false);
+
+      persistLocalUpdate((prev) => {
         const record = prev.dailyLogs[dateKey];
         if (!record) return prev;
         return {
@@ -219,19 +298,21 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
               ...record,
               notes: record.notes.map((n) => ({
                 ...n,
-                pinnedToCenter: n.id === noteId ? !n.pinnedToCenter : false,
+                pinnedToCenter: n.id === noteId ? nextPinned : false,
               })),
             },
           },
         };
       });
+
+      runRemoteMutation((sid, hash) => togglePinDailyNoteDb(sid, hash, dateKey, noteId, nextPinned));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const deleteDailyNote = useCallback(
     (dateKey: string, noteId: string) => {
-      persistUpdate((prev) => {
+      persistLocalUpdate((prev) => {
         const record = prev.dailyLogs[dateKey];
         if (!record) return prev;
         return {
@@ -245,13 +326,22 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           },
         };
       }, 'Đã xóa lời nhắn.');
+
+      runRemoteMutation((sid, hash) => deleteDailyNoteDb(sid, hash, noteId));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const toggleChecklistItem = useCallback(
     (dateKey: string, itemId: string) => {
-      persistUpdate((prev) => {
+      const target = stateRef.current.dailyLogs[dateKey]?.checklist.find((i) => i.id === itemId);
+      if (!target) return;
+      const already = target.completedBy.includes(activePersona);
+      const nextCompletedBy = already
+        ? target.completedBy.filter((p) => p !== activePersona)
+        : [...target.completedBy, activePersona];
+
+      persistLocalUpdate((prev) => {
         const record = prev.dailyLogs[dateKey];
         if (!record) return prev;
         return {
@@ -260,29 +350,34 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             ...prev.dailyLogs,
             [dateKey]: {
               ...record,
-              checklist: record.checklist.map((item) => {
-                if (item.id !== itemId) return item;
-                const already = item.completedBy.includes(activePersona);
-                return {
-                  ...item,
-                  completedBy: already
-                    ? item.completedBy.filter((p) => p !== activePersona)
-                    : [...item.completedBy, activePersona],
-                };
-              }),
+              checklist: record.checklist.map((item) =>
+                item.id === itemId ? { ...item, completedBy: nextCompletedBy } : item,
+              ),
             },
           },
         };
       });
+
+      runRemoteMutation((sid, hash) =>
+        updateChecklistCompletedByDb(sid, hash, itemId, nextCompletedBy),
+      );
     },
-    [activePersona, persistUpdate],
+    [activePersona, persistLocalUpdate, runRemoteMutation],
   );
 
   const addAdHocTask = useCallback(
     (label: string) => {
       const trimmed = label.trim();
       if (!trimmed) return;
-      persistUpdate((prev) => {
+      const item = {
+        id: `adhoc-${Date.now()}`,
+        label: trimmed,
+        completedBy: [] as PersonaId[],
+        isAdHoc: true,
+        createdBy: activePersona,
+      };
+
+      persistLocalUpdate((prev) => {
         const ensured = ensureTodayRecord(prev, new Date()).state;
         const record = ensured.dailyLogs[todayKey];
         return {
@@ -291,27 +386,20 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             ...ensured.dailyLogs,
             [todayKey]: {
               ...record,
-              checklist: [
-                ...record.checklist,
-                {
-                  id: `adhoc-${Date.now()}`,
-                  label: trimmed,
-                  completedBy: [],
-                  isAdHoc: true,
-                  createdBy: activePersona,
-                },
-              ],
+              checklist: [...record.checklist, item],
             },
           },
         };
       }, 'Đã thêm nhắc nhở cho hôm nay.');
+
+      runRemoteMutation((sid, hash) => insertAdHocChecklistItemDb(sid, hash, todayKey, item));
     },
-    [activePersona, persistUpdate, todayKey],
+    [activePersona, persistLocalUpdate, runRemoteMutation, todayKey],
   );
 
   const deleteAdHocTask = useCallback(
     (dateKey: string, itemId: string) => {
-      persistUpdate((prev) => {
+      persistLocalUpdate((prev) => {
         const record = prev.dailyLogs[dateKey];
         if (!record) return prev;
         return {
@@ -325,114 +413,138 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           },
         };
       });
+
+      runRemoteMutation((sid, hash) => deleteChecklistItemDb(sid, hash, itemId));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const updateCareTemplates = useCallback(
     (templates: CareTemplateItem[]) => {
-      persistUpdate((prev) => {
-        const currentToday = prev.dailyLogs[todayKey];
-        let nextLogs = prev.dailyLogs;
-        if (currentToday) {
-          const adHocItems = currentToday.checklist.filter((i) => i.isAdHoc);
-          const existingByTpl = new Map(
-            currentToday.checklist.filter((i) => i.templateId).map((i) => [i.templateId!, i]),
-          );
-          const syncedTemplates = templates
-            .filter((t) => t.enabled)
-            .map((t) => {
-              const old = existingByTpl.get(t.id);
-              return old
-                ? { ...old, label: t.label }
-                : {
-                    id: `chk-${t.id}`,
-                    templateId: t.id,
-                    label: t.label,
-                    completedBy: [],
-                    isAdHoc: false,
-                  };
-            });
-          nextLogs = {
-            ...prev.dailyLogs,
-            [todayKey]: {
-              ...currentToday,
-              checklist: [...syncedTemplates, ...adHocItems],
-            },
-          };
-        }
+      const currentToday = stateRef.current.dailyLogs[todayKey];
+      const adHocItems = currentToday ? currentToday.checklist.filter((i) => i.isAdHoc) : [];
+      const existingByTpl = new Map(
+        (currentToday?.checklist ?? []).filter((i) => i.templateId).map((i) => [i.templateId!, i]),
+      );
+      const compactDate = todayKey.replace(/-/g, '');
+      const syncedTemplates = templates
+        .filter((t) => t.enabled)
+        .map((t) => {
+          const old = existingByTpl.get(t.id);
+          return old
+            ? { ...old, label: t.label }
+            : {
+                id: `chk-${compactDate}-${t.id}`,
+                templateId: t.id,
+                label: t.label,
+                completedBy: [] as PersonaId[],
+                isAdHoc: false,
+              };
+        });
+      const nextChecklist = [...syncedTemplates, ...adHocItems];
+
+      persistLocalUpdate((prev) => {
+        if (!currentToday) return { ...prev, careTemplates: templates };
         return {
           ...prev,
           careTemplates: templates,
-          dailyLogs: nextLogs,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [todayKey]: {
+              ...currentToday,
+              checklist: nextChecklist,
+            },
+          },
         };
       }, 'Đã cập nhật mẫu Care Checklist hằng ngày.');
+
+      runRemoteMutation((sid, hash) =>
+        syncCareTemplatesDb(sid, hash, todayKey, templates, nextChecklist),
+      );
     },
-    [persistUpdate, todayKey],
+    [persistLocalUpdate, runRemoteMutation, todayKey],
   );
 
   // Memories & Love Jar
   const addMemory = useCallback(
     (payload: { title: string; date: string; story: string; tag: MemoryTag; imageBase64?: string }) => {
-      persistUpdate((prev) => ({
-        ...prev,
-        memories: [
-          {
-            id: `mem-${Date.now()}`,
-            title: payload.title.trim(),
-            date: payload.date,
-            story: payload.story.trim(),
-            tag: payload.tag,
-            author: activePersona,
-            imageBase64: payload.imageBase64,
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.memories,
-        ],
-      }), 'Đã lưu kỷ niệm mới!');
+      const memory = {
+        id: `mem-${Date.now()}`,
+        title: payload.title.trim(),
+        date: payload.date,
+        story: payload.story.trim(),
+        tag: payload.tag,
+        author: activePersona,
+        imageBase64: payload.imageBase64,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          memories: [memory, ...prev.memories],
+        }),
+        'Đã lưu kỷ niệm mới!',
+      );
+
+      runRemoteMutation((sid, hash) => insertMemoryDb(sid, hash, memory));
     },
-    [activePersona, persistUpdate],
+    [activePersona, persistLocalUpdate, runRemoteMutation],
   );
 
   const deleteMemory = useCallback(
     (id: string) => {
-      persistUpdate((prev) => ({
-        ...prev,
-        memories: prev.memories.filter((m) => m.id !== id),
-      }), 'Đã xóa kỷ niệm.');
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          memories: prev.memories.filter((m) => m.id !== id),
+        }),
+        'Đã xóa kỷ niệm.',
+      );
+
+      runRemoteMutation((sid, hash) => deleteMemoryDb(sid, hash, id));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const addLoveJarSlip = useCallback(
     (category: LoveJarCategory, content: string) => {
       const trimmed = content.trim();
       if (!trimmed) return;
-      persistUpdate((prev) => ({
-        ...prev,
-        loveJar: [
-          {
-            id: `jar-${Date.now()}`,
-            category,
-            content: trimmed,
-            author: activePersona,
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.loveJar,
-        ],
-      }), 'Đã thả thêm một mảnh giấy vào Chiếc Lọ!');
+      const slip = {
+        id: `jar-${Date.now()}`,
+        category,
+        content: trimmed,
+        author: activePersona,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          loveJar: [slip, ...prev.loveJar],
+        }),
+        'Đã thả thêm một mảnh giấy vào Chiếc Lọ!',
+      );
+
+      runRemoteMutation((sid, hash) => insertLoveJarSlipDb(sid, hash, slip));
     },
-    [activePersona, persistUpdate],
+    [activePersona, persistLocalUpdate, runRemoteMutation],
   );
 
   const deleteLoveJarSlip = useCallback(
     (id: string) => {
-      persistUpdate((prev) => ({
-        ...prev,
-        loveJar: prev.loveJar.filter((s) => s.id !== id),
-      }), 'Đã lấy mảnh giấy ra khỏi lọ.');
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          loveJar: prev.loveJar.filter((s) => s.id !== id),
+        }),
+        'Đã lấy mảnh giấy ra khỏi lọ.',
+      );
+
+      runRemoteMutation((sid, hash) => deleteLoveJarSlipDb(sid, hash, id));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   // Music & Offline Ambient Audio
@@ -443,27 +555,34 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [state.music.activeTrackId, state.music.customTracks],
   );
 
+  const syncMusicToCloudIfUnlocked = useCallback(
+    (nextMusic: LoveAppState['music']) => {
+      if (isUnlocked) {
+        runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { music_config: nextMusic }));
+      }
+    },
+    [isUnlocked, runRemoteMutation],
+  );
+
   const nextTrack = useCallback(() => {
-    const tracks = state.music.customTracks;
+    const tracks = stateRef.current.music.customTracks;
     if (tracks.length === 0) return;
-    const idx = tracks.findIndex((t) => t.id === state.music.activeTrackId);
+    const idx = tracks.findIndex((t) => t.id === stateRef.current.music.activeTrackId);
     const next = tracks[(idx + 1) % tracks.length];
-    persistUpdate((prev) => ({
-      ...prev,
-      music: { ...prev.music, activeTrackId: next.id },
-    }));
-  }, [state.music.customTracks, state.music.activeTrackId, persistUpdate]);
+    const nextMusic = { ...stateRef.current.music, activeTrackId: next.id };
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+    syncMusicToCloudIfUnlocked(nextMusic);
+  }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   const prevTrack = useCallback(() => {
-    const tracks = state.music.customTracks;
+    const tracks = stateRef.current.music.customTracks;
     if (tracks.length === 0) return;
-    const idx = tracks.findIndex((t) => t.id === state.music.activeTrackId);
+    const idx = tracks.findIndex((t) => t.id === stateRef.current.music.activeTrackId);
     const prevIdx = idx <= 0 ? tracks.length - 1 : idx - 1;
-    persistUpdate((prev) => ({
-      ...prev,
-      music: { ...prev.music, activeTrackId: tracks[prevIdx].id },
-    }));
-  }, [state.music.customTracks, state.music.activeTrackId, persistUpdate]);
+    const nextMusic = { ...stateRef.current.music, activeTrackId: tracks[prevIdx].id };
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+    syncMusicToCloudIfUnlocked(nextMusic);
+  }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   const youtubePlayer = useYouTubePlayer({
     activeTrack,
@@ -472,111 +591,89 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     onNextTrack: nextTrack,
   });
 
-  const { isAnyPlaying: isAmbientPlaying } = useAmbientAudio(state.music.ambientVolumes);
-
   const selectTrack = useCallback(
     (trackId: string, autoPlay = true) => {
-      const target = state.music.customTracks.find((t) => t.id === trackId);
+      const target = stateRef.current.music.customTracks.find((t) => t.id === trackId);
       if (!target) return;
-      persistUpdate((prev) => ({
-        ...prev,
-        music: { ...prev.music, activeTrackId: trackId },
-      }));
+      const nextMusic = { ...stateRef.current.music, activeTrackId: trackId };
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+      syncMusicToCloudIfUnlocked(nextMusic);
       if (autoPlay) {
         youtubePlayer.playTrackNow(target.youtubeId);
       }
     },
-    [state.music.customTracks, persistUpdate, youtubePlayer],
+    [persistLocalUpdate, syncMusicToCloudIfUnlocked, youtubePlayer],
   );
 
   const addAndPlayYouTubeTrack = useCallback(
     (title: string, youtubeId: string, url: string, saveToList: boolean) => {
-      const newTrack: YouTubeTrack = {
-        id: `track-${Date.now()}`,
-        title: title.trim() || `Nhạc YouTube (${youtubeId})`,
-        youtubeId,
-        url,
-        isPreset: false,
-      };
+      const prevMusic = stateRef.current.music;
+      const existing = prevMusic.customTracks.find((t) => t.youtubeId === youtubeId);
+      let nextMusic: LoveAppState['music'];
 
-      persistUpdate((prev) => {
-        const existing = prev.music.customTracks.find((t) => t.youtubeId === youtubeId);
-        if (existing) {
-          return {
-            ...prev,
-            music: { ...prev.music, activeTrackId: existing.id },
-          };
-        }
-        const filtered = saveToList
-          ? prev.music.customTracks
-          : prev.music.customTracks.filter((t) => t.isPreset || t.id === prev.music.activeTrackId);
-        return {
-          ...prev,
-          music: {
-            ...prev.music,
-            activeTrackId: newTrack.id,
-            customTracks: [...filtered, newTrack],
-          },
+      if (existing) {
+        nextMusic = { ...prevMusic, activeTrackId: existing.id };
+      } else {
+        const newTrack: YouTubeTrack = {
+          id: `track-${Date.now()}`,
+          title: title.trim() || `Nhạc YouTube (${youtubeId})`,
+          youtubeId,
+          url,
+          isPreset: false,
         };
-      }, saveToList ? 'Đã thêm bài hát vào danh sách yêu thích!' : undefined);
+        const filtered = saveToList
+          ? prevMusic.customTracks
+          : prevMusic.customTracks.filter((t) => t.isPreset || t.id === prevMusic.activeTrackId);
+        nextMusic = {
+          ...prevMusic,
+          activeTrackId: newTrack.id,
+          customTracks: [...filtered, newTrack],
+        };
+      }
+
+      persistLocalUpdate(
+        (prev) => ({ ...prev, music: nextMusic }),
+        saveToList ? 'Đã thêm bài hát vào danh sách yêu thích!' : undefined,
+      );
+      if (saveToList) {
+        syncMusicToCloudIfUnlocked(nextMusic);
+      }
 
       youtubePlayer.playTrackNow(youtubeId);
     },
-    [persistUpdate, youtubePlayer],
+    [persistLocalUpdate, syncMusicToCloudIfUnlocked, youtubePlayer],
   );
 
   const removeCustomTrack = useCallback(
     (trackId: string) => {
-      persistUpdate((prev) => {
-        const remaining = prev.music.customTracks.filter((t) => t.id !== trackId);
-        const nextActive =
-          prev.music.activeTrackId === trackId ? remaining[0]?.id ?? '' : prev.music.activeTrackId;
-        return {
-          ...prev,
-          music: { ...prev.music, activeTrackId: nextActive, customTracks: remaining },
-        };
-      });
+      const prevMusic = stateRef.current.music;
+      const remaining = prevMusic.customTracks.filter((t) => t.id !== trackId);
+      const nextActive =
+        prevMusic.activeTrackId === trackId ? remaining[0]?.id ?? '' : prevMusic.activeTrackId;
+      const nextMusic = { ...prevMusic, activeTrackId: nextActive, customTracks: remaining };
+
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+      syncMusicToCloudIfUnlocked(nextMusic);
     },
-    [persistUpdate],
+    [persistLocalUpdate, syncMusicToCloudIfUnlocked],
   );
 
-  const setYoutubeVolume = useCallback(
-    (vol: number) => {
-      setState((prev) => {
-        const next = {
-          ...prev,
-          music: { ...prev.music, youtubeVolume: Math.max(0, Math.min(100, vol)) },
-        };
-        saveAppState(next);
-        return next;
-      });
-    },
-    [],
-  );
-
-  const toggleLoop = useCallback(() => {
-    persistUpdate((prev) => ({
-      ...prev,
-      music: { ...prev.music, isLooping: !prev.music.isLooping },
-    }));
-  }, [persistUpdate]);
-
-  const setAmbientVolume = useCallback((channel: 'rain' | 'ocean' | 'fireplace', vol: number) => {
+  const setYoutubeVolume = useCallback((vol: number) => {
     setState((prev) => {
       const next = {
         ...prev,
-        music: {
-          ...prev.music,
-          ambientVolumes: {
-            ...prev.music.ambientVolumes,
-            [channel]: Math.max(0, Math.min(100, vol)),
-          },
-        },
+        music: { ...prev.music, youtubeVolume: Math.max(0, Math.min(100, vol)) },
       };
       saveAppState(next);
       return next;
     });
   }, []);
+
+  const toggleLoop = useCallback(() => {
+    const nextMusic = { ...stateRef.current.music, isLooping: !stateRef.current.music.isLooping };
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+    syncMusicToCloudIfUnlocked(nextMusic);
+  }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   // Theme Customizer
   const effectiveTheme = previewTheme ?? state.theme;
@@ -584,102 +681,121 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const selectTheme = useCallback(
     (themeId: ThemeId) => {
       if (isUnlocked) {
-        persistUpdate((prev) => ({
-          ...prev,
-          theme: { ...prev.theme, activeTheme: themeId },
-        }));
+        const nextTheme = { ...stateRef.current.theme, activeTheme: themeId };
+        persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }));
+        runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
       } else {
         setPreviewTheme((prev) => ({
-          ...(prev ?? state.theme),
+          ...(prev ?? stateRef.current.theme),
           activeTheme: themeId,
         }));
         showToast('Đang xem thử chủ đề (mở khóa để lưu làm mặc định).', 'info');
       }
     },
-    [isUnlocked, persistUpdate, showToast, state.theme],
+    [isUnlocked, persistLocalUpdate, runRemoteMutation, showToast],
   );
 
   const setCustomBackground = useCallback(
     (imageBase64: string) => {
-      persistUpdate(
-        (prev) => ({
-          ...prev,
-          theme: {
-            ...prev.theme,
-            activeTheme: 'custom',
-            customBackgroundBase64: imageBase64,
-          },
-        }),
-        'Đã cập nhật ảnh nền kỷ niệm!',
-      );
+      const nextTheme: ThemeConfig = {
+        ...stateRef.current.theme,
+        activeTheme: 'custom',
+        customBackgroundBase64: imageBase64,
+      };
+      persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }), 'Đã cập nhật ảnh nền kỷ niệm!');
+      runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const updateThemeVisuals = useCallback(
-    (patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles'>>) => {
+    (patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles' | 'particleEffect'>>) => {
       if (isUnlocked) {
-        setState((prev) => {
-          const next = { ...prev, theme: { ...prev.theme, ...patch } };
-          saveAppState(next);
-          return next;
-        });
+        const nextTheme = { ...stateRef.current.theme, ...patch };
+        persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }));
+        runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
       } else {
-        setPreviewTheme((prev) => ({ ...(prev ?? state.theme), ...patch }));
+        setPreviewTheme((prev) => ({ ...(prev ?? stateRef.current.theme), ...patch }));
       }
     },
-    [isUnlocked, state.theme],
+    [isUnlocked, persistLocalUpdate, runRemoteMutation],
   );
 
   // Settings & Backup
   const updateProfile = useCallback(
     (patch: { partnerAName: string; partnerBName: string; startDate: string }) => {
-      persistUpdate(
+      const partnerAName = patch.partnerAName.trim() || 'Gia Huy';
+      const partnerBName = patch.partnerBName.trim() || 'Thanh Yên';
+
+      persistLocalUpdate(
         (prev) => ({
           ...prev,
           profile: {
             ...prev.profile,
-            partnerAName: patch.partnerAName.trim() || 'Gia Huy',
-            partnerBName: patch.partnerBName.trim() || 'Thanh Yên',
+            partnerAName,
+            partnerBName,
             startDate: patch.startDate,
           },
         }),
         'Đã lưu thông tin cặp đôi!',
       );
+
+      runRemoteMutation((sid, hash) =>
+        updateCoupleSpaceDb(sid, hash, {
+          partner_a_name: partnerAName,
+          partner_b_name: partnerBName,
+          start_date: patch.startDate,
+        }),
+      );
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const addCustomMilestone = useCallback(
     (milestone: Omit<CustomMilestone, 'id'>) => {
-      persistUpdate(
+      const item: CustomMilestone = { ...milestone, id: `ms-${Date.now()}` };
+      persistLocalUpdate(
         (prev) => ({
           ...prev,
-          customMilestones: [
-            ...prev.customMilestones,
-            { ...milestone, id: `ms-${Date.now()}` },
-          ],
+          customMilestones: [...prev.customMilestones, item],
         }),
         'Đã thêm mốc kỷ niệm mới!',
       );
+      runRemoteMutation((sid, hash) => insertCustomMilestoneDb(sid, hash, item));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const deleteCustomMilestone = useCallback(
     (id: string) => {
-      persistUpdate((prev) => ({
-        ...prev,
-        customMilestones: prev.customMilestones.filter((m) => m.id !== id),
-      }), 'Đã xóa mốc kỷ niệm.');
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          customMilestones: prev.customMilestones.filter((m) => m.id !== id),
+        }),
+        'Đã xóa mốc kỷ niệm.',
+      );
+      runRemoteMutation((sid, hash) => deleteCustomMilestoneDb(sid, hash, id));
     },
-    [persistUpdate],
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const changePasscode = useCallback(
     async (newPasscode: string) => {
       const nextHash = await hashPasscode(newPasscode);
-      persistUpdate(
+
+      if (spaceId && passcodeHash) {
+        const ok = await changePasscodeOnSupabase(spaceId, passcodeHash, nextHash);
+        if (!ok) {
+          showToast('Không thể đổi mã bí mật (phiên xác thực không khớp).', 'error');
+          return;
+        }
+        updateSessionPasscodeHash(nextHash);
+      } else {
+        updateSessionPasscodeHash(nextHash);
+      }
+
+      persistLocalUpdate(
         (prev) => ({
           ...prev,
           profile: {
@@ -691,21 +807,19 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         'Đã đổi mã bí mật mới thành công!',
       );
     },
-    [persistUpdate],
+    [spaceId, passcodeHash, updateSessionPasscodeHash, persistLocalUpdate, showToast],
   );
 
   const importBackupState = useCallback(
     (nextState: LoveAppState) => {
       const rolled = ensureTodayRecord(nextState, new Date()).state;
-      const result = saveAppState(rolled);
-      if (!result.ok) {
-        showToast('Dữ liệu sao lưu vượt quá giới hạn bộ nhớ trình duyệt.', 'error');
-        return;
-      }
+      saveAppState(rolled);
       setState(rolled);
       showToast('Đã khôi phục dữ liệu từ bản sao lưu!', 'success');
+
+      runRemoteMutation((sid, hash) => importBackupToSupabaseDb(sid, hash, rolled));
     },
-    [showToast],
+    [runRemoteMutation, showToast],
   );
 
   const resetToDemoState = useCallback(() => {
@@ -713,7 +827,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     saveAppState(fresh);
     setState(fresh);
     showToast('Đã khôi phục dữ liệu mẫu ban đầu.', 'info');
-  }, [showToast]);
+
+    runRemoteMutation((sid, hash) => importBackupToSupabaseDb(sid, hash, fresh));
+  }, [runRemoteMutation, showToast]);
 
   const storageUsage = useMemo(() => getStorageUsage(state), [state]);
 
@@ -721,6 +837,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     <LoveAppContext.Provider
       value={{
         state,
+        spaceId,
+        syncStatus,
         now,
         todayKey,
         activePanel,
@@ -743,7 +861,6 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         deleteLoveJarSlip,
         activeTrack,
         youtubePlayer,
-        isAmbientPlaying,
         selectTrack,
         nextTrack,
         prevTrack,
@@ -751,7 +868,6 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         removeCustomTrack,
         setYoutubeVolume,
         toggleLoop,
-        setAmbientVolume,
         effectiveTheme,
         selectTheme,
         setCustomBackground,
@@ -765,8 +881,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }}
     >
       {children}
-      {/* Hidden YouTube IFrame host */}
-      <div className="pointer-events-none fixed -left-[9999px] -top-[9999px] h-1 w-1 overflow-hidden opacity-0" aria-hidden="true">
+      <div
+        className="pointer-events-none fixed -left-[9999px] -top-[9999px] h-1 w-1 overflow-hidden opacity-0"
+        aria-hidden="true"
+      >
         <div ref={youtubePlayer.containerRef} />
       </div>
     </LoveAppContext.Provider>

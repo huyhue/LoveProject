@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Ban,
   Check,
-  CloudRain,
-  Flame,
+  Flower2,
   ImagePlus,
   Link2,
   Music2,
@@ -12,17 +12,20 @@ import {
   Repeat,
   SkipBack,
   SkipForward,
+  Snowflake,
   Sparkles,
+  Stars,
   Trash2,
   Volume2,
-  Waves,
 } from 'lucide-react';
+import { resolveAmbientEffect } from '../../components/layout/AmbientBackground';
 import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { compressImageFile } from '../../services/imageCompressor';
 import { CURATED_THEMES } from '../../services/seedData';
 import { extractYouTubeId } from '../../services/youtubeParser';
+import { AmbientEffectType } from '../../types/app';
 
 export interface MusicThemePanelProps {
   readonly isOpen: boolean;
@@ -42,7 +45,6 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
     removeCustomTrack,
     setYoutubeVolume,
     toggleLoop,
-    setAmbientVolume,
     effectiveTheme,
     selectTheme,
     setCustomBackground,
@@ -104,13 +106,13 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
       isOpen={isOpen}
       onClose={onClose}
       title="Âm nhạc & Không gian cảm xúc"
-      subtitle="Trộn nhạc YouTube cùng âm thanh thư giãn chạy 100% offline"
+      subtitle="Nghe nhạc YouTube yêu thích và tùy chỉnh không gian cảm xúc"
       headerExtra={
         <div className="flex rounded-full border border-white/15 bg-black/25 p-1">
           {(
             [
               { id: 'all', label: 'Tất cả' },
-              { id: 'music', label: 'Nhạc & Âm thanh' },
+              { id: 'music', label: 'Âm nhạc' },
               { id: 'theme', label: 'Không gian' },
             ] as const
           ).map((item) => (
@@ -146,7 +148,7 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
 
               <div className="flex items-center gap-3.5">
                 <img
-                  src={`https://i.ytimg.com/vi/${activeTrack?.youtubeId ?? 'jfKfPfyJRdk'}/mqdefault.jpg`}
+                  src={`https://i.ytimg.com/vi/${activeTrack?.youtubeId ?? '__kGJZ-kPno'}/mqdefault.jpg`}
                   alt={activeTrack?.title ?? 'Thumbnail'}
                   className="h-16 w-24 shrink-0 rounded-xl border border-white/15 object-cover"
                 />
@@ -278,7 +280,7 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
                   Danh sách phát
                 </p>
-                <div className="max-h-40 space-y-1.5 overflow-y-auto warm-scroll pr-1">
+                <div className="max-h-64 space-y-1.5 overflow-y-auto warm-scroll pr-1">
                   {state.music.customTracks.map((track, idx) => {
                     const isActive = track.id === activeTrack?.id;
                     return (
@@ -314,59 +316,6 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
                 </div>
               </div>
             </div>
-
-            {/* Offline Ambient Soundscape Mixer */}
-            <div className="glass-card rounded-card p-4 sm:p-5">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-tertiary">Âm thanh môi trường</h3>
-                <span className="rounded-full bg-mint-soft/15 px-2.5 py-0.5 text-[11px] font-medium text-mint-soft">
-                  Chạy Offline 100%
-                </span>
-              </div>
-
-              <div className="space-y-3.5">
-                {(
-                  [
-                    { key: 'rain', label: 'Mưa rơi', icon: CloudRain },
-                    { key: 'ocean', label: 'Sóng biển', icon: Waves },
-                    { key: 'fireplace', label: 'Lửa trại ấm áp', icon: Flame },
-                  ] as const
-                ).map(({ key, label, icon: Icon }) => {
-                  const val = state.music.ambientVolumes[key];
-                  return (
-                    <div key={key} className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setAmbientVolume(key, val > 0 ? 0 : 45)}
-                        aria-label={`Bật tắt ${label}`}
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
-                          val > 0
-                            ? 'border-secondary/60 bg-secondary/20 text-secondary'
-                            : 'border-white/10 bg-white/5 text-on-surface-variant'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </button>
-                      <div className="flex-1">
-                        <div className="mb-1 flex items-center justify-between text-xs">
-                          <span className="font-medium text-tertiary">{label}</span>
-                          <span className="tabular-nums text-on-surface-variant">{val}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={val}
-                          onChange={(e) => setAmbientVolume(key, Number(e.target.value))}
-                          aria-label={`Âm lượng ${label}`}
-                          className="warm-slider w-full"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
           </div>
         )}
 
@@ -382,14 +331,17 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                {CURATED_THEMES.map((themeItem) => {
+                {CURATED_THEMES.map((themeItem, idx) => {
                   const active = effectiveTheme.activeTheme === themeItem.id;
+                  const isFeatured = idx === 0 && CURATED_THEMES.length % 2 === 1;
                   return (
                     <button
                       key={themeItem.id}
                       type="button"
                       onClick={() => selectTheme(themeItem.id)}
-                      className={`group relative aspect-[4/3] overflow-hidden rounded-2xl border text-left transition ${
+                      className={`group relative overflow-hidden rounded-2xl border text-left transition ${
+                        isFeatured ? 'col-span-2 aspect-[16/7]' : 'aspect-[4/3]'
+                      } ${
                         active
                           ? 'border-primary ring-2 ring-primary/60'
                           : 'border-white/15 hover:border-white/35'
@@ -492,21 +444,43 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
                 />
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/25 px-3.5 py-3">
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="h-4 w-4 text-secondary" />
-                  <div>
-                    <p className="text-xs font-semibold text-tertiary">Hạt sáng trôi nhẹ (Fireflies)</p>
-                    <p className="text-[11px] text-on-surface-variant">Ánh sáng lấp lánh dịu mắt trên nền</p>
-                  </div>
+              <div>
+                <p className="mb-2.5 text-xs font-semibold text-tertiary">Hiệu ứng không gian web</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      { id: 'snow', label: 'Tuyết rơi', icon: Snowflake },
+                      { id: 'petals', label: 'Hoa đào rơi', icon: Flower2 },
+                      { id: 'fireflies', label: 'Hạt sáng', icon: Sparkles },
+                      { id: 'rain_stars', label: 'Mưa sao nhẹ', icon: Stars },
+                      { id: 'none', label: 'Tắt hiệu ứng', icon: Ban },
+                    ] as { id: AmbientEffectType; label: string; icon: typeof Snowflake }[]
+                  ).map(({ id, label, icon: Icon }) => {
+                    const currentEffect = resolveAmbientEffect(effectiveTheme);
+                    const isSelected = currentEffect === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() =>
+                          updateThemeVisuals({
+                            particleEffect: id,
+                            enableParticles: id !== 'none',
+                          })
+                        }
+                        className={`flex min-h-[42px] items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                          isSelected
+                            ? 'border-primary/70 bg-primary/20 text-primary'
+                            : 'border-white/10 bg-black/25 text-on-surface-variant hover:border-white/25 hover:text-tertiary'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <input
-                  type="checkbox"
-                  checked={effectiveTheme.enableParticles}
-                  onChange={(e) => updateThemeVisuals({ enableParticles: e.target.checked })}
-                  className="h-4 w-4 accent-[#f4a29e]"
-                />
-              </label>
+              </div>
             </div>
           </div>
         )}

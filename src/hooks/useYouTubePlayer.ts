@@ -105,7 +105,7 @@ export function useYouTubePlayer({
     let cancelled = false;
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setErrorMessage('Đang ngoại tuyến — bạn vẫn có thể nghe 3 kênh âm thanh môi trường bên dưới nhé.');
+      setErrorMessage('Đang ngoại tuyến — cần kết nối mạng để phát nhạc từ YouTube.');
       return;
     }
 
@@ -114,7 +114,7 @@ export function useYouTubePlayer({
         if (cancelled || !containerRef.current || !window.YT?.Player || playerRef.current) {
           return;
         }
-        const initialId = activeTrack?.youtubeId ?? 'jfKfPfyJRdk';
+        const initialId = activeTrack?.youtubeId ?? '__kGJZ-kPno';
         currentVideoIdRef.current = initialId;
 
         playerRef.current = new window.YT.Player(containerRef.current, {
@@ -159,12 +159,12 @@ export function useYouTubePlayer({
               setIsPlaying(false);
               if (event.data === 101 || event.data === 150) {
                 setErrorMessage(
-                  'Video YouTube này không cho phép phát nhúng. Hãy chọn bài khác trong danh sách hoặc bật âm thanh môi trường nhé!',
+                  'Video YouTube này không cho phép phát nhúng. Hãy chọn bài khác trong danh sách nhé!',
                 );
               } else if (event.data === 100) {
                 setErrorMessage('Video YouTube không tồn tại hoặc đã bị đặt ở chế độ riêng tư.');
               } else {
-                setErrorMessage('Không thể phát video YouTube lúc này. Bạn có thể bật âm thanh môi trường offline.');
+                setErrorMessage('Không thể phát video YouTube lúc này. Hãy thử chọn bài khác nhé.');
               }
             },
           },
@@ -172,7 +172,7 @@ export function useYouTubePlayer({
       })
       .catch(() => {
         if (!cancelled) {
-          setErrorMessage('Không thể tải trình phát YouTube (kiểm tra kết nối mạng). Bạn vẫn nghe được âm thanh môi trường offline.');
+          setErrorMessage('Không thể tải trình phát YouTube (vui lòng kiểm tra kết nối mạng).');
         }
       });
 

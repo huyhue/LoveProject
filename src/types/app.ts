@@ -1,6 +1,8 @@
 export type PersonaId = 'gia_huy' | 'thanh_yen';
 
-export type ThemeId = 'sunset' | 'evening_sea' | 'pine_forest' | 'warm_room' | 'custom';
+export type ThemeId = 'main' | 'sunset' | 'evening_sea' | 'pine_forest' | 'warm_room' | 'custom';
+
+export type AmbientEffectType = 'none' | 'snow' | 'petals' | 'fireflies' | 'rain_stars';
 
 export type MoodTag = 'miss_you' | 'happy' | 'hug' | 'grateful' | 'apology';
 
@@ -88,7 +90,7 @@ export interface MusicConfig {
   customTracks: YouTubeTrack[];
   youtubeVolume: number;
   isLooping: boolean;
-  ambientVolumes: {
+  ambientVolumes?: {
     rain: number;
     ocean: number;
     fireplace: number;
@@ -101,6 +103,7 @@ export interface ThemeConfig {
   dimmerOpacity: number;
   blurAmount: number;
   enableParticles: boolean;
+  particleEffect?: AmbientEffectType;
 }
 
 export interface LoveAppState {

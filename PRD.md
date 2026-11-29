@@ -15,7 +15,7 @@
 
 ### 1.2. Nguyên tắc thiết kế cốt lõi
 - **Zero-Friction Access:** Mở web là xem được ngay ở chế độ chỉ đọc (Read-only). Khi cần thêm/sửa/xóa dữ liệu mới cần nhập mã bí mật chung.
-- **100% Client-Side & Privacy-First:** Toàn bộ dữ liệu lưu cục bộ trên trình duyệt (`localStorage`), không phụ thuộc backend hay tài khoản bên thứ ba.
+- **Supabase Cloud Sync + Offline Cache:** Toàn bộ dữ liệu (Lời nhắn, Care Checklist, Kỷ niệm, Love Jar, Cài đặt) được lưu và đồng bộ thời gian thực qua **Supabase PostgreSQL & Realtime** để Gia Huy và Thanh Yên dùng chung trên nhiều thiết bị, đồng thời cache vào `localStorage` để mở nhanh tức thì.
 - **Ambient Focus Layout:** Lấy đồng hồ đếm ngày yêu và lời nhắc trọng tâm làm trung tâm trên nền không gian cảm xúc toàn màn hình; các tính năng còn lại mở gọn qua thanh công cụ và panel/modal kính mờ (`backdrop-blur`).
 - **Stitch-Ready Design Structure:** Giao diện được chia thành một màn hình chính (Ambient Canvas) và hệ thống các overlay/drawer/modal rõ ràng để thuận tiện thiết kế trên Google Stitch và chuyển đổi sang React component.
 

@@ -6,15 +6,17 @@ import {
   Flag,
   HardDrive,
   Heart,
-  KeyRound,
   Plus,
   RotateCcw,
+  Share,
+  Smartphone,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
+import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
 import { exportBackupJson, parseBackupJson } from '../../services/storageService';
 
@@ -27,37 +29,21 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const { isUnlocked, requireWriteAccess } = useAuthGate();
   const {
     state,
+    syncStatus,
     storageUsage,
-    updateProfile,
     addCustomMilestone,
     deleteCustomMilestone,
-    changePasscode,
     importBackupState,
     resetToDemoState,
     showToast,
   } = useLoveApp();
 
-  const [partnerA, setPartnerA] = useState(state.profile.partnerAName);
-  const [partnerB, setPartnerB] = useState(state.profile.partnerBName);
-  const [startDate, setStartDate] = useState(state.profile.startDate);
-
   const [msTitle, setMsTitle] = useState('');
   const [msDate, setMsDate] = useState(() => getLocalDateKey());
   const [msRepeat, setMsRepeat] = useState(true);
 
-  const [newPin, setNewPin] = useState('');
+  const { isStandalone, isIos, canNativePrompt, triggerInstall } = usePwaInstall();
   const importRef = useRef<HTMLInputElement | null>(null);
-
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    requireWriteAccess(() => {
-      updateProfile({
-        partnerAName: partnerA,
-        partnerBName: partnerB,
-        startDate,
-      });
-    });
-  };
 
   const handleAddMilestone = (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,18 +55,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         yearlyRepeat: msRepeat,
       });
       setMsTitle('');
-    });
-  };
-
-  const handleChangePin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{4,6}$/.test(newPin)) {
-      showToast('Mã bí mật mới phải gồm 4 đến 6 chữ số.', 'error');
-      return;
-    }
-    requireWriteAccess(async () => {
-      await changePasscode(newPin);
-      setNewPin('');
     });
   };
 
@@ -103,9 +77,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       const text = await file.text();
       const parsed = parseBackupJson(text);
       importBackupState(parsed);
-      setPartnerA(parsed.profile.partnerAName);
-      setPartnerB(parsed.profile.partnerBName);
-      setStartDate(parsed.profile.startDate);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'File JSON không hợp lệ.', 'error');
     } finally {
@@ -128,60 +99,43 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           </div>
         )}
 
-        {/* 1. Couple Profile */}
-        <form onSubmit={handleSaveProfile} className="glass-card space-y-4 rounded-card p-5">
+        {/* 1. Couple Profile (Fixed) */}
+        <div className="glass-card space-y-4 rounded-card p-5">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-primary">
             <Heart className="h-4 w-4" />
             Thông tin cặp đôi
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-on-surface-variant">
+              <p className="mb-1 text-[11px] uppercase tracking-wider text-on-surface-variant">
                 Tên bạn thứ nhất
-              </label>
-              <input
-                type="text"
-                value={partnerA}
-                onChange={(e) => setPartnerA(e.target.value)}
-                className="min-h-[42px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-tertiary focus:border-primary focus:outline-none"
-              />
+              </p>
+              <div className="flex min-h-[42px] items-center rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-medium text-tertiary">
+                {state.profile.partnerAName}
+              </div>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-on-surface-variant">
+              <p className="mb-1 text-[11px] uppercase tracking-wider text-on-surface-variant">
                 Tên bạn thứ hai
-              </label>
-              <input
-                type="text"
-                value={partnerB}
-                onChange={(e) => setPartnerB(e.target.value)}
-                className="min-h-[42px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-tertiary focus:border-primary focus:outline-none"
-              />
+              </p>
+              <div className="flex min-h-[42px] items-center rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-medium text-tertiary">
+                {state.profile.partnerBName}
+              </div>
             </div>
             <div>
-              <label className="mb-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-on-surface-variant">
+              <p className="mb-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-on-surface-variant">
                 <Calendar className="h-3 w-3" />
                 Ngày bắt đầu yêu
-              </label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="min-h-[42px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-tertiary focus:border-primary focus:outline-none"
-              />
+              </p>
+              <div className="tabular-nums flex min-h-[42px] items-center rounded-xl border border-white/10 bg-black/25 px-3 text-sm font-medium text-tertiary">
+                {formatDisplayDate(state.profile.startDate)}
+              </div>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-on-surface-variant">
-              Quy ước: Ngày bắt đầu được tính là Ngày 1 bên nhau.
-            </span>
-            <button
-              type="submit"
-              className="min-h-[38px] rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition hover:brightness-105"
-            >
-              Lưu thông tin
-            </button>
-          </div>
-        </form>
+          <p className="text-[11px] text-on-surface-variant">
+            Quy ước: Ngày bắt đầu được tính là Ngày 1 bên nhau.
+          </p>
+        </div>
 
         {/* 2. Custom Milestones */}
         <div className="glass-card space-y-4 rounded-card p-5">
@@ -252,40 +206,19 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           </form>
         </div>
 
-        {/* 3. Passcode Security */}
-        <form onSubmit={handleChangePin} className="glass-card space-y-3 rounded-card p-5">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
-            <KeyRound className="h-4 w-4 text-primary" />
-            Đổi mã bí mật chung
-          </h3>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="Nhập mã mới (4–6 chữ số)..."
-              className="min-h-[42px] flex-1 rounded-xl border border-white/15 bg-black/35 px-3.5 text-sm text-tertiary focus:border-primary focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="min-h-[42px] rounded-full bg-white/15 px-5 text-xs font-semibold text-tertiary transition hover:bg-white/25"
-            >
-              Cập nhật mã
-            </button>
-          </div>
-        </form>
-
-        {/* 4. Local Storage Quota & Backup */}
+        {/* 3. Supabase Cloud Sync & Local Backup */}
         <div className="glass-card space-y-4 rounded-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
               <HardDrive className="h-4 w-4 text-secondary" />
-              Bộ nhớ cục bộ &amp; Sao lưu JSON
+              Đồng bộ Supabase &amp; Sao lưu JSON
             </h3>
             <span className="rounded-full bg-mint-soft/15 px-2.5 py-0.5 text-[11px] font-medium text-mint-soft">
-              100% riêng tư trên trình duyệt
+              {syncStatus === 'synced'
+                ? 'Supabase Realtime đang bật'
+                : syncStatus === 'syncing'
+                  ? 'Đang đồng bộ Supabase...'
+                  : 'Đang dùng bộ nhớ đệm cục bộ'}
             </span>
           </div>
 
@@ -348,6 +281,78 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               <span>Dữ liệu mẫu</span>
             </button>
           </div>
+        </div>
+
+        {/* 4. Install as Mobile App (PWA for Android & iPhone) */}
+        <div className="glass-card space-y-3 rounded-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
+              <Smartphone className="h-4 w-4 text-primary" />
+              Cài thành App trên điện thoại (PWA)
+            </h3>
+            <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+              {isStandalone ? 'Đang chạy dạng App' : 'Android & iPhone'}
+            </span>
+          </div>
+
+          {isStandalone ? (
+            <p className="text-xs text-mint-soft">
+              Ứng dụng đang chạy toàn màn hình trên màn hình chính của bạn!
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {canNativePrompt && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await triggerInstall();
+                    if (res === 'accepted') {
+                      showToast('Đã thêm Yêu Mỗi Ngày ra màn hình chính!', 'success');
+                    }
+                  }}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-primary to-secondary px-4 text-xs font-semibold text-on-primary shadow-md transition hover:brightness-105"
+                >
+                  <Smartphone className="h-4 w-4" />
+                  <span>Cài đặt App lên màn hình chính ngay</span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    isIos ? 'border-primary/40 bg-primary/10' : 'border-white/10 bg-black/25'
+                  }`}
+                >
+                  <p className="mb-1 font-semibold text-tertiary">Trên iPhone / iPad (Safari)</p>
+                  <ol className="list-inside list-decimal space-y-1 text-[11px] leading-relaxed text-on-surface-variant">
+                    <li>Mở web bằng trình duyệt <strong>Safari</strong>.</li>
+                    <li>
+                      Bấm nút <Share className="mx-0.5 inline h-3 w-3 text-primary" />{' '}
+                      <strong>Chia sẻ</strong> ở thanh dưới.
+                    </li>
+                    <li>
+                      Chọn <strong>Thêm vào MH chính</strong> → bấm <strong>Thêm</strong>.
+                    </li>
+                  </ol>
+                </div>
+
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    !isIos ? 'border-secondary/35 bg-secondary/10' : 'border-white/10 bg-black/25'
+                  }`}
+                >
+                  <p className="mb-1 font-semibold text-tertiary">Trên Android (Chrome)</p>
+                  <ol className="list-inside list-decimal space-y-1 text-[11px] leading-relaxed text-on-surface-variant">
+                    <li>Mở web bằng trình duyệt <strong>Chrome</strong>.</li>
+                    <li>Bấm biểu tượng <strong>⋮</strong> ở góc trên bên phải.</li>
+                    <li>
+                      Chọn <strong>Thêm vào màn hình chính</strong> (hoặc <strong>Cài đặt ứng dụng</strong>).
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </GlassModal>

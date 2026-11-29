@@ -1,6 +1,79 @@
-import { LoveAppState, ThemeId } from '../types/app';
+import { LoveAppState, ThemeId, YouTubeTrack } from '../types/app';
 import { sha256Sync } from './cryptoService';
 import { getLocalDateKey } from './dateCalculator';
+
+export const PRESET_MUSIC_TRACKS: YouTubeTrack[] = [
+  {
+    id: 'track-hon-ca-yeu',
+    title: 'Hơn Cả Yêu – Đức Phúc',
+    youtubeId: '__kGJZ-kPno',
+    url: 'https://www.youtube.com/watch?v=__kGJZ-kPno',
+    isPreset: true,
+  },
+  {
+    id: 'track-noi-nay-co-anh',
+    title: 'Nơi Này Có Anh – Sơn Tùng M-TP',
+    youtubeId: 'FN7ALfpGxiI',
+    url: 'https://www.youtube.com/watch?v=FN7ALfpGxiI',
+    isPreset: true,
+  },
+  {
+    id: 'track-mot-nha',
+    title: 'Một Nhà – Da LAB',
+    youtubeId: 'TKlXc3iywoM',
+    url: 'https://www.youtube.com/watch?v=TKlXc3iywoM',
+    isPreset: true,
+  },
+  {
+    id: 'track-yeu-5',
+    title: 'Yêu 5 – Rhymastic',
+    youtubeId: 'fRAr0pj0gGE',
+    url: 'https://www.youtube.com/watch?v=fRAr0pj0gGE',
+    isPreset: true,
+  },
+  {
+    id: 'track-phai-chang-em-da-yeu',
+    title: 'Phải Chăng Em Đã Yêu – Juky San x RedT',
+    youtubeId: 'O81_4VAson4',
+    url: 'https://www.youtube.com/watch?v=O81_4VAson4',
+    isPreset: true,
+  },
+  {
+    id: 'track-muon-ruou-to-tinh',
+    title: 'Mượn Rượu Tỏ Tình – BigDaddy x Emily',
+    youtubeId: 'aGUQsb31TEw',
+    url: 'https://www.youtube.com/watch?v=aGUQsb31TEw',
+    isPreset: true,
+  },
+  {
+    id: 'track-minh-yeu-nhau-di',
+    title: 'Mình Yêu Nhau Đi – Bích Phương',
+    youtubeId: 'X8mhF6HgzVA',
+    url: 'https://www.youtube.com/watch?v=X8mhF6HgzVA',
+    isPreset: true,
+  },
+  {
+    id: 'track-tinh-yeu-lon',
+    title: 'Tình Yêu Lớn – Emcee L ft. Muộii',
+    youtubeId: 'JfL4y-ZfHGI',
+    url: 'https://www.youtube.com/watch?v=JfL4y-ZfHGI',
+    isPreset: true,
+  },
+  {
+    id: 'track-tu-thich-thich-thanh-thuong-thuong',
+    title: 'Từ Thích Thích Thành Thương Thương – AMEE & Hoàng Dũng',
+    youtubeId: 'OWQMcEa6fr4',
+    url: 'https://www.youtube.com/watch?v=OWQMcEa6fr4',
+    isPreset: true,
+  },
+  {
+    id: 'track-ngay-doi-ta-la-cua-nhau',
+    title: 'Ngày Đôi Ta Là Của Nhau – Đông Nhi & Ông Cao Thắng',
+    youtubeId: '8tvbr1bYmJM',
+    url: 'https://www.youtube.com/watch?v=8tvbr1bYmJM',
+    isPreset: true,
+  },
+];
 
 export interface CuratedThemeMeta {
   id: Exclude<ThemeId, 'custom'>;
@@ -11,6 +84,13 @@ export interface CuratedThemeMeta {
 }
 
 export const CURATED_THEMES: CuratedThemeMeta[] = [
+  {
+    id: 'main',
+    name: 'Khoảnh khắc chính',
+    subtitle: 'Ảnh nền của hai bạn',
+    imageUrl: '/images/backgrounds/main.jpg',
+    accentHint: 'from-[#28151d]/65 via-[#1d0f15]/40 to-[#150b0f]/80',
+  },
   {
     id: 'sunset',
     name: 'Hoàng hôn',
@@ -50,8 +130,7 @@ export function createSeedState(now: Date = new Date()): LoveAppState {
   const todayKey = getLocalDateKey(now);
   const yesterdayKey = shiftDateKey(now, -1);
   const twoDaysAgoKey = shiftDateKey(now, -2);
-  // Start date 364 days ago so inclusive count starts at a heartwarming 365 Ngày
-  const startDateKey = shiftDateKey(now, -364);
+  const startDateKey = '2026-05-18';
 
   const templates = [
     { id: 'tpl-water', label: 'Uống đủ 2L nước', enabled: true },
@@ -66,20 +145,26 @@ export function createSeedState(now: Date = new Date()): LoveAppState {
       partnerAName: 'Gia Huy',
       partnerBName: 'Thanh Yên',
       startDate: startDateKey,
-      passcodeHash: sha256Sync('1402'),
+      passcodeHash: sha256Sync('0122'),
       isDefaultPasscode: true,
     },
     customMilestones: [
       {
         id: 'ms-yen-bday',
         title: 'Sinh nhật Thanh Yên',
-        date: '2003-03-15',
+        date: '2001-08-22',
+        yearlyRepeat: true,
+      },
+      {
+        id: 'ms-huy-bday',
+        title: 'Sinh nhật Gia Huy',
+        date: '2000-07-01',
         yearlyRepeat: true,
       },
       {
         id: 'ms-first-hand',
         title: 'Ngày đầu nắm tay',
-        date: '2025-12-10',
+        date: '2025-05-22',
         yearlyRepeat: true,
       },
     ],
@@ -253,37 +338,8 @@ export function createSeedState(now: Date = new Date()): LoveAppState {
       },
     ],
     music: {
-      activeTrackId: 'track-lofi-rain',
-      customTracks: [
-        {
-          id: 'track-lofi-rain',
-          title: 'Lofi Đêm Mưa — Chill Beats',
-          youtubeId: 'jfKfPfyJRdk',
-          url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
-          isPreset: true,
-        },
-        {
-          id: 'track-sunset-jazz',
-          title: 'Acoustic Hoàng Hôn — Warm Guitar',
-          youtubeId: '5qap5aO4i9A',
-          url: 'https://www.youtube.com/watch?v=5qap5aO4i9A',
-          isPreset: true,
-        },
-        {
-          id: 'track-piano-night',
-          title: 'Piano Thư Giãn Tối Muộn',
-          youtubeId: '4oStw0r33so',
-          url: 'https://www.youtube.com/watch?v=4oStw0r33so',
-          isPreset: true,
-        },
-        {
-          id: 'track-cozy-cafe',
-          title: 'Quán Cà Phê Ấm Áp — Jazz Chill',
-          youtubeId: 'Dx5qFachd3A',
-          url: 'https://www.youtube.com/watch?v=Dx5qFachd3A',
-          isPreset: true,
-        },
-      ],
+      activeTrackId: PRESET_MUSIC_TRACKS[0].id,
+      customTracks: PRESET_MUSIC_TRACKS,
       youtubeVolume: 70,
       isLooping: true,
       ambientVolumes: {
@@ -293,10 +349,11 @@ export function createSeedState(now: Date = new Date()): LoveAppState {
       },
     },
     theme: {
-      activeTheme: 'sunset',
+      activeTheme: 'main',
       dimmerOpacity: 0.42,
       blurAmount: 2,
       enableParticles: true,
+      particleEffect: 'snow',
     },
   };
 }

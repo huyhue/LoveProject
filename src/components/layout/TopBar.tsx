@@ -1,10 +1,12 @@
-import { Eye, Heart, Lock, LockOpen, Settings } from 'lucide-react';
+import { CloudOff, Eye, Gem, Heart, Lock, LockOpen, RefreshCw, Settings } from 'lucide-react';
+import { SyncStatus } from '../../context/LoveAppContext';
 import { PersonaId } from '../../types/app';
 
 export interface TopBarProps {
   readonly partnerAName: string;
   readonly partnerBName: string;
   readonly isUnlocked: boolean;
+  readonly syncStatus?: SyncStatus;
   readonly activePersona: PersonaId;
   readonly onSwitchPersona: (persona: PersonaId) => void;
   readonly onOpenUnlock: () => void;
@@ -16,6 +18,7 @@ export function TopBar({
   partnerAName,
   partnerBName,
   isUnlocked,
+  syncStatus = 'synced',
   activePersona,
   onSwitchPersona,
   onOpenUnlock,
@@ -23,7 +26,10 @@ export function TopBar({
   onOpenSettings,
 }: TopBarProps) {
   return (
-    <header className="relative z-20 mx-auto w-full max-w-5xl px-4 pt-4 sm:px-6 sm:pt-6">
+    <header
+      className="relative z-20 mx-auto w-full max-w-5xl px-4 pt-4 sm:px-6 sm:pt-6"
+      style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+    >
       <div className="glass-card flex items-center justify-between gap-2 rounded-full px-3 py-2 sm:px-5 sm:py-2.5">
         {/* Brand */}
         <div className="flex min-w-0 items-center gap-2.5">
@@ -46,6 +52,33 @@ export function TopBar({
 
         {/* Right Controls */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span
+            title={
+              syncStatus === 'synced'
+                ? 'Đã đồng bộ Supabase Realtime'
+                : syncStatus === 'syncing'
+                  ? 'Đang đồng bộ với Supabase...'
+                  : 'Đang dùng bộ nhớ đệm ngoại tuyến'
+            }
+            className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-on-surface-variant lg:inline-flex"
+          >
+            {syncStatus === 'synced' ? (
+              <>
+                <Gem className="h-3.5 w-3.5 text-secondary" />
+                <span className="text-secondary">400 triệu cưới</span>
+              </>
+            ) : syncStatus === 'syncing' ? (
+              <>
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-secondary" />
+                <span>Đang đồng bộ</span>
+              </>
+            ) : (
+              <>
+                <CloudOff className="h-3.5 w-3.5 text-on-surface-variant" />
+                <span>Offline</span>
+              </>
+            )}
+          </span>
           {!isUnlocked ? (
             <>
               <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-on-surface-variant md:inline-flex">

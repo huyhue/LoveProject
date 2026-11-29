@@ -15,6 +15,7 @@ function LoveSpaceShell() {
   const { isUnlocked, activePersona, switchPersona, openPasscodeModal, lock } = useAuthGate();
   const {
     state,
+    syncStatus,
     now,
     todayKey,
     activePanel,
@@ -22,14 +23,12 @@ function LoveSpaceShell() {
     effectiveTheme,
     activeTrack,
     youtubePlayer,
-    setAmbientVolume,
     toast,
     dismissToast,
     getPartnerName,
   } = useLoveApp();
 
   const todayNotes = state.dailyLogs[todayKey]?.notes ?? [];
-  const isRainActive = state.music.ambientVolumes.rain > 0;
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden">
@@ -41,6 +40,7 @@ function LoveSpaceShell() {
         partnerAName={state.profile.partnerAName}
         partnerBName={state.profile.partnerBName}
         isUnlocked={isUnlocked}
+        syncStatus={syncStatus}
         activePersona={activePersona}
         onSwitchPersona={switchPersona}
         onOpenUnlock={openPasscodeModal}
@@ -62,11 +62,9 @@ function LoveSpaceShell() {
       <FloatingDock
         activePanel={activePanel}
         onSelectPanel={(panel) => setActivePanel(activePanel === panel ? 'none' : panel)}
-        trackTitle={activeTrack?.title ?? 'Lofi Đêm Mưa'}
+        trackTitle={activeTrack?.title ?? 'Hơn Cả Yêu – Đức Phúc'}
         isYouTubePlaying={youtubePlayer.isPlaying}
         onToggleYouTubePlay={youtubePlayer.togglePlay}
-        isRainActive={isRainActive}
-        onToggleRainQuick={() => setAmbientVolume('rain', isRainActive ? 0 : 45)}
       />
 
       <DailyCarePanel
