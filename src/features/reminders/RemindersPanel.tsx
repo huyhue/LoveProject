@@ -81,7 +81,7 @@ export function RemindersPanel({ isOpen, onClose }: RemindersPanelProps) {
       title="Nhắc nhở công việc & Hẹn giờ"
       subtitle="Đặt giờ nhắc công việc cho hai bạn và tự động thông báo đúng thời gian"
       headerExtra={
-        <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-secondary">
+        <span className="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-secondary">
           {activeCount} lịch đang bật
         </span>
       }
@@ -192,40 +192,42 @@ export function RemindersPanel({ isOpen, onClose }: RemindersPanelProps) {
               {reminders.map((rem) => (
                 <div
                   key={rem.id}
-                  className={`glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 transition ${
+                  className={`glass-card flex flex-col gap-3 rounded-2xl p-3.5 transition sm:flex-row sm:items-center sm:justify-between sm:p-4 ${
                     rem.enabled ? 'border-white/15' : 'opacity-65'
                   }`}
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-4">
-                    <div className="rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-center">
-                      <p className="font-serif text-xl font-semibold leading-none text-primary">
+                  <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-4">
+                    <div className="min-w-[74px] shrink-0 rounded-xl border border-white/10 bg-black/30 px-2.5 py-2 text-center">
+                      <p className="tabular-nums font-serif text-xl font-semibold leading-none text-primary">
                         {rem.time}
                       </p>
-                      <p className="mt-1 text-[10px] text-on-surface-variant">
+                      <p className="mt-1 whitespace-nowrap text-[10px] text-on-surface-variant">
                         {rem.repeatDaily ? 'Hằng ngày' : 'Một lần'}
                       </p>
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-tertiary">{rem.title}</p>
-                      <p className="mt-1 text-xs text-on-surface-variant">
+                      <p className="break-words text-sm font-medium leading-snug text-tertiary">
+                        {rem.title}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">
                         {describeReminderSchedule(rem, now)} · Đặt bởi {getPartnerName(rem.createdBy)}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-2.5 sm:shrink-0 sm:border-t-0 sm:pt-0">
                     <button
                       type="button"
                       onClick={() => requireWriteAccess(() => toggleReminderRepeat(rem.id))}
                       title="Tắt / Mở lặp lại hằng ngày"
-                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition ${
                         rem.repeatDaily
                           ? 'border-secondary/45 bg-secondary/15 text-secondary'
                           : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-tertiary'
                       }`}
                     >
-                      <Repeat className="h-3.5 w-3.5" />
+                      <Repeat className="h-3.5 w-3.5 shrink-0" />
                       <span>{rem.repeatDaily ? 'Lặp: Bật' : 'Lặp: Tắt'}</span>
                     </button>
 
@@ -234,7 +236,7 @@ export function RemindersPanel({ isOpen, onClose }: RemindersPanelProps) {
                       role="switch"
                       aria-checked={rem.enabled}
                       onClick={() => requireWriteAccess(() => toggleReminderEnabled(rem.id))}
-                      className={`inline-flex min-h-[34px] items-center rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      className={`inline-flex min-h-[34px] shrink-0 items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition ${
                         rem.enabled
                           ? 'bg-mint-soft/20 text-mint-soft ring-1 ring-mint-soft/40'
                           : 'bg-white/10 text-on-surface-variant hover:text-tertiary'
@@ -247,7 +249,7 @@ export function RemindersPanel({ isOpen, onClose }: RemindersPanelProps) {
                       type="button"
                       onClick={() => requireWriteAccess(() => deleteReminder(rem.id))}
                       aria-label="Xóa nhắc nhở"
-                      className="rounded-full p-2 text-on-surface-variant transition hover:bg-white/10 hover:text-error"
+                      className="shrink-0 rounded-full p-2 text-on-surface-variant transition hover:bg-white/10 hover:text-error"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
