@@ -57,10 +57,34 @@ export function loadAppState(now: Date = new Date()): LoveAppState {
     }
 
     const { state: rolled, didRollover } = ensureTodayRecord(parsed, now);
-    if (didRollover) {
-      saveAppState(rolled);
+    let normalized = rolled;
+    let migratedSeed = false;
+
+    if (rolled.reminders) {
+      const hasOldSleepSeed = rolled.reminders.some(
+        (r) => r.id === 'rem-sleep-seed' && r.title === 'Nhắn chúc nhau ngủ ngon trước 23h',
+      );
+      if (hasOldSleepSeed) {
+        const seedDefaults = createSeedState(now).reminders ?? [];
+        const updated = rolled.reminders.map((r) =>
+          r.id === 'rem-sleep-seed'
+            ? { ...r, title: 'Nhắn chúc nhau ngủ ngon trước 24h', time: '23:45' }
+            : r,
+        );
+        const morningSeed = seedDefaults.find((r) => r.id === 'rem-morning-seed');
+        const hasMorning = updated.some((r) => r.id === 'rem-morning-seed');
+        normalized = {
+          ...rolled,
+          reminders: morningSeed && !hasMorning ? [morningSeed, ...updated] : updated,
+        };
+        migratedSeed = true;
+      }
     }
-    return rolled;
+
+    if (didRollover || migratedSeed) {
+      saveAppState(normalized);
+    }
+    return normalized;
   } catch {
     return createSeedState(now);
   }

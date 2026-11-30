@@ -293,6 +293,30 @@ export function createSeedState(now: Date = new Date()): LoveAppState {
         createdAt: new Date(now.getTime() - 18 * 86_400_000).toISOString(),
       },
     ],
+    reminders: [
+      {
+        id: 'rem-morning-seed',
+        title: 'Chúc nhau mỗi sáng 7h',
+        time: '07:00',
+        repeatDaily: true,
+        targetDate: todayKey,
+        enabled: true,
+        timezoneOffsetMinutes: 420,
+        createdBy: 'gia_huy',
+        createdAt: new Date(now.getTime() - 2 * 86_400_000).toISOString(),
+      },
+      {
+        id: 'rem-sleep-seed',
+        title: 'Nhắn chúc nhau ngủ ngon trước 24h',
+        time: '23:45',
+        repeatDaily: true,
+        targetDate: todayKey,
+        enabled: true,
+        timezoneOffsetMinutes: 420,
+        createdBy: 'thanh_yen',
+        createdAt: new Date(now.getTime() - 2 * 86_400_000).toISOString(),
+      },
+    ],
     loveJar: [
       {
         id: 'jar-1',

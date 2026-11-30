@@ -1,11 +1,19 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { hashPasscode, verifyPasscode } from '../services/cryptoService';
 import { verifyPasscodeOnSupabase } from '../services/supabaseRepository';
 import { PersonaId } from '../types/app';
 
-const SESSION_UNLOCKED_KEY = 'ymn_write_unlocked';
-const SESSION_PERSONA_KEY = 'ymn_active_persona';
-const SESSION_PASSCODE_HASH_KEY = 'ymn_passcode_hash';
+export const AUTH_SESSION_STORAGE_KEY = 'ymn_auth_session_v1';
+export const AUTH_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+const LEGACY_SESSION_KEYS = ['ymn_write_unlocked', 'ymn_active_persona', 'ymn_passcode_hash'];
+
+interface PersistedAuthSession {
+  unlocked: true;
+  passcodeHash: string;
+  persona: PersonaId;
+  expiresAt: number;
+}
 
 interface AuthGateContextValue {
   isUnlocked: boolean;
@@ -28,16 +36,50 @@ interface AuthGateContextValue {
 
 const AuthGateContext = createContext<AuthGateContextValue | null>(null);
 
-function readSessionString(key: string): string | null {
+export function clearAuthSession(): void {
   try {
-    return sessionStorage.getItem(key);
+    localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+    for (const key of LEGACY_SESSION_KEYS) {
+      sessionStorage.removeItem(key);
+    }
   } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readValidAuthSession(nowMs: number = Date.now()): PersistedAuthSession | null {
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedAuthSession>;
+    if (
+      parsed.unlocked !== true ||
+      typeof parsed.passcodeHash !== 'string' ||
+      !parsed.passcodeHash ||
+      typeof parsed.expiresAt !== 'number' ||
+      parsed.expiresAt <= nowMs
+    ) {
+      clearAuthSession();
+      return null;
+    }
+    return {
+      unlocked: true,
+      passcodeHash: parsed.passcodeHash,
+      persona: parsed.persona === 'thanh_yen' ? 'thanh_yen' : 'gia_huy',
+      expiresAt: parsed.expiresAt,
+    };
+  } catch {
+    clearAuthSession();
     return null;
   }
 }
 
-function readSessionPersona(): PersonaId {
-  return readSessionString(SESSION_PERSONA_KEY) === 'thanh_yen' ? 'thanh_yen' : 'gia_huy';
+export function writeAuthSession(session: PersistedAuthSession): void {
+  try {
+    localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export interface AuthGateProviderProps {
@@ -45,15 +87,17 @@ export interface AuthGateProviderProps {
 }
 
 export function AuthGateProvider({ children }: AuthGateProviderProps) {
-  const [passcodeHash, setPasscodeHash] = useState<string | null>(() =>
-    readSessionString(SESSION_PASSCODE_HASH_KEY),
+  const [initialSession] = useState<PersistedAuthSession | null>(() => readValidAuthSession());
+  const [passcodeHash, setPasscodeHash] = useState<string | null>(
+    () => initialSession?.passcodeHash ?? null,
   );
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(
-    () =>
-      readSessionString(SESSION_UNLOCKED_KEY) === 'true' &&
-      Boolean(readSessionString(SESSION_PASSCODE_HASH_KEY)),
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => Boolean(initialSession));
+  const [activePersona, setActivePersona] = useState<PersonaId>(
+    () => initialSession?.persona ?? 'gia_huy',
   );
-  const [activePersona, setActivePersona] = useState<PersonaId>(() => readSessionPersona());
+  const [expiresAt, setExpiresAt] = useState<number | null>(
+    () => initialSession?.expiresAt ?? null,
+  );
   const [isPasscodeModalOpen, setIsPasscodeModalOpen] = useState(false);
   const pendingActionRef = useRef<(() => void) | null>(null);
 
@@ -66,23 +110,57 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
     setIsPasscodeModalOpen(false);
   }, []);
 
-  const switchPersona = useCallback((persona: PersonaId) => {
-    setActivePersona(persona);
-    try {
-      sessionStorage.setItem(SESSION_PERSONA_KEY, persona);
-    } catch {
-      // Ignore storage errors
-    }
+  const lock = useCallback(() => {
+    setIsUnlocked(false);
+    setPasscodeHash(null);
+    setExpiresAt(null);
+    clearAuthSession();
   }, []);
 
-  const updateSessionPasscodeHash = useCallback((newHash: string) => {
-    setPasscodeHash(newHash);
-    try {
-      sessionStorage.setItem(SESSION_PASSCODE_HASH_KEY, newHash);
-    } catch {
-      // Ignore
+  useEffect(() => {
+    if (!isUnlocked || !expiresAt) return;
+    const remainingMs = expiresAt - Date.now();
+    if (remainingMs <= 0) {
+      lock();
+      return;
     }
-  }, []);
+    const timer = window.setTimeout(() => {
+      lock();
+    }, remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, isUnlocked, lock]);
+
+  const switchPersona = useCallback(
+    (persona: PersonaId) => {
+      setActivePersona(persona);
+      if (isUnlocked && passcodeHash && expiresAt && expiresAt > Date.now()) {
+        writeAuthSession({
+          unlocked: true,
+          passcodeHash,
+          persona,
+          expiresAt,
+        });
+      }
+    },
+    [expiresAt, isUnlocked, passcodeHash],
+  );
+
+  const updateSessionPasscodeHash = useCallback(
+    (newHash: string) => {
+      setPasscodeHash(newHash);
+      if (isUnlocked) {
+        const nextExpiry = expiresAt && expiresAt > Date.now() ? expiresAt : Date.now() + AUTH_SESSION_TTL_MS;
+        setExpiresAt(nextExpiry);
+        writeAuthSession({
+          unlocked: true,
+          passcodeHash: newHash,
+          persona: activePersona,
+          expiresAt: nextExpiry,
+        });
+      }
+    },
+    [activePersona, expiresAt, isUnlocked],
+  );
 
   const unlockWithPasscode = useCallback(
     async (
@@ -107,18 +185,19 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
 
       if (!valid) return false;
 
+      const nextPersona = persona ?? activePersona;
+      const nextExpiry = Date.now() + AUTH_SESSION_TTL_MS;
+
       setIsUnlocked(true);
       setPasscodeHash(candidateHash);
-      try {
-        sessionStorage.setItem(SESSION_UNLOCKED_KEY, 'true');
-        sessionStorage.setItem(SESSION_PASSCODE_HASH_KEY, candidateHash);
-      } catch {
-        // Ignore
-      }
-
-      if (persona) {
-        switchPersona(persona);
-      }
+      setActivePersona(nextPersona);
+      setExpiresAt(nextExpiry);
+      writeAuthSession({
+        unlocked: true,
+        passcodeHash: candidateHash,
+        persona: nextPersona,
+        expiresAt: nextExpiry,
+      });
 
       setIsPasscodeModalOpen(false);
       const pending = pendingActionRef.current;
@@ -126,19 +205,8 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
       pending?.();
       return true;
     },
-    [switchPersona],
+    [activePersona],
   );
-
-  const lock = useCallback(() => {
-    setIsUnlocked(false);
-    setPasscodeHash(null);
-    try {
-      sessionStorage.setItem(SESSION_UNLOCKED_KEY, 'false');
-      sessionStorage.removeItem(SESSION_PASSCODE_HASH_KEY);
-    } catch {
-      // Ignore
-    }
-  }, []);
 
   const requireWriteAccess = useCallback(
     (action: () => void) => {

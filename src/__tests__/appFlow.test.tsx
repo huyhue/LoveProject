@@ -29,6 +29,13 @@ vi.mock('../services/supabaseRepository', async () => {
     deleteCustomMilestoneDb: vi.fn(async () => {}),
     importBackupToSupabaseDb: vi.fn(async () => {}),
     subscribeToSpaceChanges: vi.fn(() => () => {}),
+    getVapidPublicKeyDb: vi.fn(async () => null),
+    upsertPushSubscriptionDb: vi.fn(async () => {}),
+    removePushSubscriptionDb: vi.fn(async () => {}),
+    invokeSendPushDb: vi.fn(async () => ({ ok: true, totalTargets: 0, sent: 0, cleaned: 0 })),
+    insertReminderDb: vi.fn(async () => {}),
+    updateReminderDb: vi.fn(async () => {}),
+    deleteReminderDb: vi.fn(async () => {}),
   };
 });
 
@@ -175,5 +182,80 @@ describe('App UI Integration Flow', () => {
 
     expect(container.textContent).toContain('Dung lượng trình duyệt đã dùng');
     expect(container.textContent).toContain('/ 4.5 MB');
+  });
+
+  it('opens Reminders panel, adds a scheduled reminder, and toggles repeat', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Unlock via passcode 0122
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // Open Reminders panel
+    const remindersDockBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Nhắc nhở',
+    );
+    await act(async () => {
+      remindersDockBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Nhắc nhở công việc & Hẹn giờ');
+    expect(container.textContent).toContain('Chúc nhau mỗi sáng 7h');
+    expect(container.textContent).toContain('Nhắn chúc nhau ngủ ngon trước 24h');
+
+    // Toggle repeat switch in composer to 1-time
+    const repeatSwitch = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lặp lại hằng ngày: Đang mở'),
+    );
+    expect(repeatSwitch).toBeTruthy();
+    await act(async () => {
+      repeatSwitch!.click();
+    });
+    expect(container.textContent).toContain('Lặp lại: Đang tắt (1 lần)');
+
+    // Fill task title and submit
+    const titleInput = container.querySelector(
+      'input[placeholder*="Uống nước ấm"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(titleInput, 'Nhớ mang áo mưa');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const addReminderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Thêm nhắc nhở'),
+    );
+    await act(async () => {
+      addReminderBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Nhớ mang áo mưa');
   });
 });

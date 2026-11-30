@@ -7,6 +7,7 @@ import {
   LoveAppState,
   LoveJarCategory,
   LoveJarSlip,
+  LoveReminder,
   MemoryItem,
   MusicConfig,
   PersonaId,
@@ -14,7 +15,8 @@ import {
 } from '../types/app';
 import { getLocalDateKey } from './dateCalculator';
 import { createSeedState } from './seedData';
-import { getRealtimeClient, getSupabaseClient } from './supabaseClient';
+import { loadAppState } from './storageService';
+import { getRealtimeClient, getSupabaseClient, SUPABASE_ANON_KEY, SUPABASE_URL } from './supabaseClient';
 
 export const DEFAULT_SPACE_SLUG = 'gia-huy-thanh-yen';
 
@@ -87,6 +89,19 @@ interface LoveJarRow {
   created_at: string;
 }
 
+interface ReminderRow {
+  id: string;
+  title: string;
+  remind_time: string;
+  repeat_daily: boolean;
+  target_date: string;
+  enabled: boolean;
+  timezone_offset_minutes: number;
+  last_triggered_date: string | null;
+  created_by: PersonaId;
+  created_at: string;
+}
+
 export interface RemoteSpaceSnapshot {
   spaceId: string;
   appState: LoveAppState;
@@ -113,43 +128,55 @@ export async function fetchLoveSpaceFromSupabase(
     p_log_date: todayKey,
   });
 
-  const [milestonesRes, templatesRes, rolloverRes, checklistRes, notesRes, memoriesRes, jarRes] =
-    await Promise.all([
-      client
-        .from('custom_milestones')
-        .select('id, title, date, yearly_repeat')
-        .eq('space_id', space.id)
-        .order('date', { ascending: true }),
-      client
-        .from('care_templates')
-        .select('id, label, icon, enabled, sort_order')
-        .eq('space_id', space.id)
-        .order('sort_order', { ascending: true }),
-      client
-        .from('daily_rollover_days')
-        .select('log_date')
-        .eq('space_id', space.id),
-      client
-        .from('daily_checklist_items')
-        .select('id, log_date, template_id, label, completed_by, is_ad_hoc, created_by')
-        .eq('space_id', space.id)
-        .order('created_at', { ascending: true }),
-      client
-        .from('daily_love_notes')
-        .select('id, log_date, author, content, mood, pinned_to_center, created_at')
-        .eq('space_id', space.id)
-        .order('created_at', { ascending: false }),
-      client
-        .from('memories')
-        .select('id, title, date, story, tag, author, image_data, created_at')
-        .eq('space_id', space.id)
-        .order('date', { ascending: false }),
-      client
-        .from('love_jar_slips')
-        .select('id, category, content, author, created_at')
-        .eq('space_id', space.id)
-        .order('created_at', { ascending: false }),
-    ]);
+  const [
+    milestonesRes,
+    templatesRes,
+    rolloverRes,
+    checklistRes,
+    notesRes,
+    memoriesRes,
+    jarRes,
+    remindersRes,
+  ] = await Promise.all([
+    client
+      .from('custom_milestones')
+      .select('id, title, date, yearly_repeat')
+      .eq('space_id', space.id)
+      .order('date', { ascending: true }),
+    client
+      .from('care_templates')
+      .select('id, label, icon, enabled, sort_order')
+      .eq('space_id', space.id)
+      .order('sort_order', { ascending: true }),
+    client.from('daily_rollover_days').select('log_date').eq('space_id', space.id),
+    client
+      .from('daily_checklist_items')
+      .select('id, log_date, template_id, label, completed_by, is_ad_hoc, created_by')
+      .eq('space_id', space.id)
+      .order('created_at', { ascending: true }),
+    client
+      .from('daily_love_notes')
+      .select('id, log_date, author, content, mood, pinned_to_center, created_at')
+      .eq('space_id', space.id)
+      .order('created_at', { ascending: false }),
+    client
+      .from('memories')
+      .select('id, title, date, story, tag, author, image_data, created_at')
+      .eq('space_id', space.id)
+      .order('date', { ascending: false }),
+    client
+      .from('love_jar_slips')
+      .select('id, category, content, author, created_at')
+      .eq('space_id', space.id)
+      .order('created_at', { ascending: false }),
+    client
+      .from('love_reminders')
+      .select(
+        'id, title, remind_time, repeat_daily, target_date, enabled, timezone_offset_minutes, last_triggered_date, created_by, created_at',
+      )
+      .eq('space_id', space.id)
+      .order('remind_time', { ascending: true }),
+  ]);
 
   const fallback = createSeedState();
 
@@ -227,6 +254,20 @@ export async function fetchLoveSpaceFromSupabase(
       author: s.author,
       createdAt: s.created_at,
     })),
+    reminders: remindersRes.error
+      ? (loadAppState().reminders ?? fallback.reminders ?? [])
+      : ((remindersRes.data ?? []) as ReminderRow[]).map((r) => ({
+          id: r.id,
+          title: r.title,
+          time: r.remind_time,
+          repeatDaily: r.repeat_daily,
+          targetDate: r.target_date,
+          enabled: r.enabled,
+          timezoneOffsetMinutes: r.timezone_offset_minutes,
+          lastTriggeredDate: r.last_triggered_date ?? undefined,
+          createdBy: r.created_by,
+          createdAt: r.created_at,
+        })),
     music: space.music_config?.customTracks ? space.music_config : fallback.music,
     theme: space.theme_config?.activeTheme ? space.theme_config : fallback.theme,
   };
@@ -720,10 +761,180 @@ export function subscribeToSpaceChanges(
       { event: '*', schema: 'public', table: 'love_jar_slips', filter: `space_id=eq.${spaceId}` },
       scheduleRefresh,
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'love_reminders', filter: `space_id=eq.${spaceId}` },
+      scheduleRefresh,
+    )
     .subscribe();
 
   return () => {
     if (debounceTimer) window.clearTimeout(debounceTimer);
     client.removeChannel(channel);
   };
+}
+
+export interface SendPushPayload {
+  spaceId: string;
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  senderPersona?: PersonaId;
+  senderEndpoint?: string;
+}
+
+export interface SendPushResult {
+  ok: boolean;
+  totalTargets: number;
+  sent: number;
+  cleaned: number;
+}
+
+export async function getVapidPublicKeyDb(spaceId: string): Promise<string | null> {
+  const client = getSupabaseClient();
+  const { data, error } = await client.rpc('get_vapid_public_key', {
+    p_space_id: spaceId,
+  });
+  if (error) throw new Error(error.message);
+  return typeof data === 'string' && data.length > 0 ? data : null;
+}
+
+export async function upsertPushSubscriptionDb(params: {
+  spaceId: string;
+  persona: 'gia_huy' | 'thanh_yen' | 'viewer';
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  deviceLabel: string;
+}): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client.rpc('upsert_push_subscription', {
+    p_space_id: params.spaceId,
+    p_persona: params.persona,
+    p_endpoint: params.endpoint,
+    p_p256dh: params.p256dh,
+    p_auth: params.auth,
+    p_device_label: params.deviceLabel,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function removePushSubscriptionDb(spaceId: string, endpoint: string): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client.rpc('remove_push_subscription', {
+    p_space_id: spaceId,
+    p_endpoint: endpoint,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function invokeSendPushDb(
+  passcodeHash: string,
+  payload: SendPushPayload,
+): Promise<SendPushResult> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as Partial<SendPushResult> & {
+    error?: string;
+  };
+  if (!response.ok) {
+    throw new Error(data.error || `Push request failed (${response.status})`);
+  }
+
+  return {
+    ok: Boolean(data.ok),
+    totalTargets: data.totalTargets ?? 0,
+    sent: data.sent ?? 0,
+    cleaned: data.cleaned ?? 0,
+  };
+}
+
+function isMissingRemindersTableError(message: string): boolean {
+  return (
+    message.includes('love_reminders') &&
+    (message.includes('does not exist') ||
+      message.includes('Could not find the table') ||
+      message.includes('schema cache'))
+  );
+}
+
+export async function insertReminderDb(
+  spaceId: string,
+  passcodeHash: string,
+  reminder: LoveReminder,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client.from('love_reminders').insert({
+    id: reminder.id,
+    space_id: spaceId,
+    title: reminder.title,
+    remind_time: reminder.time,
+    repeat_daily: reminder.repeatDaily,
+    target_date: reminder.targetDate,
+    enabled: reminder.enabled,
+    timezone_offset_minutes: reminder.timezoneOffsetMinutes,
+    last_triggered_date: reminder.lastTriggeredDate ?? null,
+    created_by: reminder.createdBy,
+    created_at: reminder.createdAt,
+  });
+  if (error && !isMissingRemindersTableError(error.message)) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateReminderDb(
+  spaceId: string,
+  passcodeHash: string,
+  reminderId: string,
+  patch: Partial<{
+    title: string;
+    time: string;
+    repeatDaily: boolean;
+    targetDate: string;
+    enabled: boolean;
+    lastTriggeredDate: string | null;
+  }>,
+): Promise<void> {
+  const dbPatch: Record<string, unknown> = {};
+  if (patch.title !== undefined) dbPatch.title = patch.title;
+  if (patch.time !== undefined) dbPatch.remind_time = patch.time;
+  if (patch.repeatDaily !== undefined) dbPatch.repeat_daily = patch.repeatDaily;
+  if (patch.targetDate !== undefined) dbPatch.target_date = patch.targetDate;
+  if (patch.enabled !== undefined) dbPatch.enabled = patch.enabled;
+  if (patch.lastTriggeredDate !== undefined) dbPatch.last_triggered_date = patch.lastTriggeredDate;
+
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_reminders')
+    .update(dbPatch)
+    .eq('space_id', spaceId)
+    .eq('id', reminderId);
+  if (error && !isMissingRemindersTableError(error.message)) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteReminderDb(
+  spaceId: string,
+  passcodeHash: string,
+  reminderId: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_reminders')
+    .delete()
+    .eq('space_id', spaceId)
+    .eq('id', reminderId);
+  if (error && !isMissingRemindersTableError(error.message)) {
+    throw new Error(error.message);
+  }
 }

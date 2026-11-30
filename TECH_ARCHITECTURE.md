@@ -1,8 +1,8 @@
 # TECH_ARCHITECTURE — Yêu Mỗi Ngày (Gia Huy & Thanh Yên)
 
-**Phiên bản:** 2.0 (Supabase Cloud Sync + Realtime)  
-**Ngày cập nhật:** 29/11/2026  
-**Tech Stack:** React 19 · Vite · TypeScript · Tailwind CSS · Lucide React · Supabase (PostgreSQL + Realtime + RLS) · Web Audio API · YouTube IFrame API
+**Phiên bản:** 2.1 (Supabase Cloud Sync + Realtime + PWA Web Push)  
+**Ngày cập nhật:** 30/11/2026  
+**Tech Stack:** React 19 · Vite · TypeScript · Tailwind CSS · Lucide React · Supabase (PostgreSQL + Realtime + RLS + Edge Functions) · Web Push (VAPID) + Service Worker · Web Audio API · YouTube IFrame API
 
 ---
 
@@ -31,8 +31,8 @@
 |  +-----------------------------v-------------------------------+  |
 |  | Persistence Layer                                           |  |
 |  | - Supabase PostgreSQL + Realtime (Primary Source of Truth)  |  |
-|  | - localStorage (Offline cache / Export-Import JSON backup)  |  |
-|  | - sessionStorage (Unlocked session flag & passcode hash)    |  |
+|  | - localStorage (Offline cache / Export-Import JSON backup)       |  |
+|  | - localStorage (7-day unlocked session & passcode hash TTL)    |  |
 |  +-------------------------------------------------------------+  |
 +-------------------------------------------------------------------+
 ```
@@ -260,6 +260,20 @@ Vì trình duyệt giới hạn `localStorage` trong khoảng **~5MB** (tùy tr�
   - `daysTogether = Math.floor((todayMidnight - startMidnight) / 86_400_000) + 1` (hoặc quy ước đếm từ ngày 1 hay ngày 0 — hiển thị rõ chú thích trong Cài đặt; mặc định ngày bắt đầu = Ngày 1 hoặc hiệu số ngày chuẩn, thống nhất một công thức rõ ràng).
 - Tính phân rã `X năm · Y tháng · Z ngày` theo lịch thực tế (xử lý đúng tháng 28/29/30/31 ngày).
 - Tính `Upcoming Milestones`: gộp danh sách mốc cố định (`100`, `200`, `300`, `365`, `500`, `730`, `1000`, `1500`, `2000` ngày + kỷ niệm hằng năm `1 năm`, `2 năm`,...) với `customMilestones`, lọc các mốc `>= hôm nay`, sắp xếp tăng dần theo số ngày còn lại (`daysRemaining`).
+
+### 4.6. Thông báo đẩy Web Push (`pushNotificationService.ts` · `send-push` Edge Function · `public/sw.js`)
+- **Quản lý khóa VAPID & Subscription:**
+  - `vapid_public_key` và `vapid_private_key` (ECDSA P-256) lưu trong `public.space_secrets`; chỉ `vapid_public_key` được mở qua RPC `get_vapid_public_key(uuid)`, còn `vapid_private_key` chỉ dùng phía server trong Edge Function.
+  - Bảng `public.push_subscriptions` khóa truy cập trực tiếp bằng RLS và chỉ cho phép đăng ký/gỡ qua RPC `SECURITY DEFINER` (`upsert_push_subscription`, `remove_push_subscription`).
+- **Gửi thông báo qua Supabase Edge Function (`send-push`):**
+  - Client đã mở khóa gửi POST kèm header `x-passcode-hash` tới `/functions/v1/send-push` khi gửi lời nhắn, hoàn thành Care Checklist, đăng khoảnh khắc mới/đổi ảnh nền, thả giấy vào Love Jar hoặc bắt đầu phát nhạc YouTube (loại trừ `senderEndpoint` để không tự ping thiết bị gửi và chống spam khi tạm dừng/tiếp tục cùng bài trong 5 phút).
+  - Edge Function kiểm tra khớp `x-passcode-hash` với `space_secrets.passcode_hash`, gửi Web Push mã hóa qua `npm:web-push@3.6.7`, và tự xóa các subscription hết hạn (`404`/`410`).
+- **Service Worker (`public/sw.js`) & iOS PWA:**
+  - Lắng nghe `push` để gọi `showNotification` và `notificationclick` để mở/focus cửa sổ app.
+  - Trên iPhone/iPad (iOS 16.4+), Web Push chỉ khả dụng khi mở app từ Màn hình chính (Standalone PWA); UI Cài đặt hiển thị hướng dẫn tương ứng qua `usePushNotifications`.
+- **Nhắc nhở công việc theo giờ (`reminderService.ts` · `RemindersPanel.tsx` · `process-reminders`):**
+  - Lưu lịch nhắc gồm công việc, giờ `HH:mm`, chế độ tắt/mở lặp lại hằng ngày (`repeatDaily`), ngày hẹn (`targetDate`), và trạng thái `enabled`.
+  - Bộ lập lịch trong `LoveAppContext` canh đúng đầu phút để hiển thị Toast, `showNotification` qua Service Worker (dùng `tag` cố định theo ngày để tránh trùng lặp), và tự tắt nhắc nhở 1 lần sau khi đã thông báo; đồng thời đi kèm migration `love_reminders` + `pg_cron`/`pg_net` gọi Edge Function `process-reminders`.
 
 ---
 

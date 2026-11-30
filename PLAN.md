@@ -120,4 +120,17 @@ Chia thành 6 bước tăng dần (incremental slices), đã triển khai đầy
   - Cập nhật [TECH_ARCHITECTURE.md](./TECH_ARCHITECTURE.md) (v2.0) và [PRD.md](./PRD.md).
   - `npm test` (13/13 tests pass), `npm run build` (`tsc --noEmit && vite build` pass), và kiểm tra trực tiếp Supabase DB/RPC/RLS thành công (`42501` chặn ghi khi chưa mở khóa, ghi/xóa thành công khi có `x-passcode-hash`).
 
-s
+---
+
+## Giai đoạn 6: PWA & Thông báo đẩy Web Push (VAPID + Supabase Edge Function) (Đã hoàn thành)
+- [x] **PWA Mobile App (Android & iPhone):**
+  - Bổ sung `manifest.webmanifest`, icon bộ (`192`, `512`, `apple-touch-icon.png`), `sw.js`, [usePwaInstall.ts](./src/hooks/usePwaInstall.ts) và thẻ hướng dẫn cài App trong [SettingsModal.tsx](./src/features/settings/SettingsModal.tsx).
+- [x] **Web Push Database & Server (`send-push` Edge Function):**
+  - Migration `add_web_push_notifications`: thêm `vapid_public_key` / `vapid_private_key` (private key giữ hoàn toàn phía server) trong `space_secrets`, tạo bảng `push_subscriptions` (RLS đóng kín với client, truy cập qua 3 RPC `SECURITY DEFINER`: `get_vapid_public_key`, `upsert_push_subscription`, `remove_push_subscription`).
+  - Deploy Edge Function [supabase/functions/send-push/index.ts](./supabase/functions/send-push/index.ts) xác thực header `x-passcode-hash`, gửi thông báo mã hóa bằng `npm:web-push@3.6.7`, tự dọn subscription hết hạn (`404` / `410`).
+- [x] **Service Worker & Frontend Integration:**
+  - Xử lý sự kiện `push` & `notificationclick` trong [public/sw.js](./public/sw.js).
+  - Tạo [pushNotificationService.ts](./src/services/pushNotificationService.ts) & [usePushNotifications.ts](./src/hooks/usePushNotifications.ts), gắn nút Bật thông báo trong [SettingsModal.tsx](./src/features/settings/SettingsModal.tsx) (kèm hướng dẫn riêng cho iPhone iOS 16.4+ cần mở từ Màn hình chính) và tự động đẩy thông báo tới thiết bị người thương trong [LoveAppContext.tsx](./src/context/LoveAppContext.tsx) khi gửi lời nhắn, hoàn thành Care Checklist, đăng khoảnh khắc/đổi ảnh nền, thả Love Jar hoặc bắt đầu nghe một bài nhạc.
+- [x] **Tính năng Nhắc nhở công việc & Hẹn giờ (`LoveReminder`):**
+  - Tạo [reminderService.ts](./src/services/reminderService.ts) và giao diện [RemindersPanel.tsx](./src/features/reminders/RemindersPanel.tsx) (gắn vào [FloatingDock.tsx](./src/components/layout/FloatingDock.tsx)): nhập công việc, chọn giờ thông báo (`HH:mm`), bật/tắt lặp lại hằng ngày (`repeatDaily`) và bật/tắt từng lịch nhắc.
+  - Tích hợp bộ đếm đúng phút tại [LoveAppContext.tsx](./src/context/LoveAppContext.tsx) phát thông báo trong app, Service Worker notification và Web Push đồng bộ qua `love_reminders`; chuẩn bị sẵn migration [20261130_add_scheduled_reminders.sql](./supabase/migrations/20261130_add_scheduled_reminders.sql) và Edge Function [process-reminders](./supabase/functions/process-reminders/index.ts) (`pg_cron` + `pg_net`) để đẩy thông báo nền ngay cả khi tắt trình duyệt.

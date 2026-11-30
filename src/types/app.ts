@@ -10,7 +10,20 @@ export type LoveJarCategory = 'reason' | 'soothe' | 'promise';
 
 export type MemoryTag = 'date' | 'milestone' | 'daily' | 'surprise';
 
-export type ActivePanel = 'none' | 'daily_care' | 'music_theme' | 'memory_jar' | 'settings';
+export type ActivePanel = 'none' | 'daily_care' | 'reminders' | 'music_theme' | 'memory_jar' | 'settings';
+
+export interface LoveReminder {
+  id: string;
+  title: string;
+  time: string; // HH:mm
+  repeatDaily: boolean;
+  targetDate: string; // YYYY-MM-DD (used when repeatDaily is false)
+  enabled: boolean;
+  timezoneOffsetMinutes: number;
+  lastTriggeredDate?: string; // YYYY-MM-DD
+  createdBy: PersonaId;
+  createdAt: string;
+}
 
 export interface CoupleProfile {
   partnerAName: string;
@@ -114,6 +127,7 @@ export interface LoveAppState {
   dailyLogs: Record<string, DailyRecord>;
   memories: MemoryItem[];
   loveJar: LoveJarSlip[];
+  reminders?: LoveReminder[];
   music: MusicConfig;
   theme: ThemeConfig;
 }

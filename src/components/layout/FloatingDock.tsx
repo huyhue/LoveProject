@@ -1,4 +1,4 @@
-import { BookHeart, HeartHandshake, Music2, Palette, Pause, Play, Sparkles } from 'lucide-react';
+import { AlarmClock, BookHeart, HeartHandshake, Music2, Palette, Pause, Play, Sparkles } from 'lucide-react';
 import { ActivePanel } from '../../types/app';
 
 export interface FloatingDockProps {
@@ -11,6 +11,7 @@ export interface FloatingDockProps {
 
 const NAV_ITEMS: { id: Exclude<ActivePanel, 'none' | 'settings'>; label: string; shortLabel: string; icon: typeof HeartHandshake }[] = [
   { id: 'daily_care', label: 'Lời nhắn & Checklist', shortLabel: 'Lời nhắn', icon: HeartHandshake },
+  { id: 'reminders', label: 'Nhắc nhở', shortLabel: 'Nhắc nhở', icon: AlarmClock },
   { id: 'music_theme', label: 'Âm nhạc', shortLabel: 'Âm nhạc', icon: Music2 },
   { id: 'memory_jar', label: 'Kỷ niệm & Love Jar', shortLabel: 'Love Jar', icon: BookHeart },
 ];
@@ -113,7 +114,7 @@ export function FloatingDock({
 
         <nav
           aria-label="Điều hướng di động"
-          className="glass-panel grid grid-cols-4 gap-1 rounded-2xl p-1.5"
+          className="glass-panel grid grid-cols-5 gap-1 rounded-2xl p-1.5"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;

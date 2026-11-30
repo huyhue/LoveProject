@@ -8,6 +8,7 @@ import { CenterpieceCounter } from './features/centerpiece/CenterpieceCounter';
 import { DailyCarePanel } from './features/daily-care/DailyCarePanel';
 import { MemoryJarPanel } from './features/memory-jar/MemoryJarPanel';
 import { MusicThemePanel } from './features/music-player/MusicThemePanel';
+import { RemindersPanel } from './features/reminders/RemindersPanel';
 import { PasscodeModal } from './features/settings/PasscodeModal';
 import { SettingsModal } from './features/settings/SettingsModal';
 
@@ -69,6 +70,10 @@ function LoveSpaceShell() {
 
       <DailyCarePanel
         isOpen={activePanel === 'daily_care'}
+        onClose={() => setActivePanel('none')}
+      />
+      <RemindersPanel
+        isOpen={activePanel === 'reminders'}
         onClose={() => setActivePanel('none')}
       />
       <MusicThemePanel

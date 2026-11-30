@@ -2,6 +2,20 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useTimeOfDay } from '../hooks/useTimeOfDay';
 import { useYouTubePlayer, UseYouTubePlayerResult } from '../hooks/useYouTubePlayer';
 import { hashPasscode } from '../services/cryptoService';
+import {
+  buildMomentPushPayload,
+  buildMusicPushPayload,
+  buildPushSnippet,
+  notifyPartnerDevices,
+} from '../services/pushNotificationService';
+import { getLocalDateKey } from '../services/dateCalculator';
+import {
+  buildReminderPushPayload,
+  getCurrentTimeHHmm,
+  isReminderDueAt,
+  resolveInitialTargetDate,
+  showLocalReminderNotification,
+} from '../services/reminderService';
 import { ensureTodayRecord } from '../services/rolloverService';
 import { createSeedState } from '../services/seedData';
 import { getStorageUsage, loadAppState, saveAppState, StorageUsageInfo } from '../services/storageService';
@@ -13,6 +27,7 @@ import {
   deleteDailyNoteDb,
   deleteLoveJarSlipDb,
   deleteMemoryDb,
+  deleteReminderDb,
   fetchLoveSpaceFromSupabase,
   importBackupToSupabaseDb,
   insertAdHocChecklistItemDb,
@@ -20,11 +35,13 @@ import {
   insertDailyNoteDb,
   insertLoveJarSlipDb,
   insertMemoryDb,
+  insertReminderDb,
   subscribeToSpaceChanges,
   syncCareTemplatesDb,
   togglePinDailyNoteDb,
   updateChecklistCompletedByDb,
   updateCoupleSpaceDb,
+  updateReminderDb,
 } from '../services/supabaseRepository';
 import {
   ActivePanel,
@@ -32,6 +49,7 @@ import {
   CustomMilestone,
   LoveAppState,
   LoveJarCategory,
+  LoveReminder,
   MemoryTag,
   MoodTag,
   PersonaId,
@@ -84,6 +102,17 @@ interface LoveAppContextValue {
   addLoveJarSlip: (category: LoveJarCategory, content: string) => void;
   deleteLoveJarSlip: (id: string) => void;
 
+  // Scheduled Reminders
+  addReminder: (payload: {
+    title: string;
+    time: string;
+    repeatDaily: boolean;
+    targetDate?: string;
+  }) => void;
+  toggleReminderEnabled: (id: string) => void;
+  toggleReminderRepeat: (id: string) => void;
+  deleteReminder: (id: string) => void;
+
   // Music
   activeTrack: YouTubeTrack | undefined;
   youtubePlayer: UseYouTubePlayerResult;
@@ -130,6 +159,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   const stateRef = useRef(state);
   stateRef.current = state;
+  const remoteUpdatedTrackIdRef = useRef<string | null>(null);
+  const lastNotifiedMusicRef = useRef<{ trackId: string; sentAt: number } | null>(null);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     setToast({ id: Date.now(), type, text });
@@ -150,6 +181,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     }
     try {
       const { spaceId: remoteSpaceId, appState } = await fetchLoveSpaceFromSupabase(currentDayKey);
+      if (stateRef.current.music.activeTrackId !== appState.music.activeTrackId) {
+        remoteUpdatedTrackIdRef.current = appState.music.activeTrackId;
+      }
       setSpaceId(remoteSpaceId);
       setState(appState);
       saveAppState(appState);
@@ -244,6 +278,21 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [state.profile.partnerAName, state.profile.partnerBName],
   );
 
+  const pushToPartner = useCallback(
+    (payload: { title: string; body: string; url?: string; tag?: string }) => {
+      if (!spaceId || !passcodeHash) return;
+      notifyPartnerDevices({
+        spaceId,
+        passcodeHash,
+        senderPersona: activePersona,
+        ...payload,
+      }).catch(() => {
+        // Best-effort Web Push notification; never interrupt data sync
+      });
+    },
+    [activePersona, passcodeHash, spaceId],
+  );
+
   // Daily Care Actions
   const addDailyNote = useCallback(
     (content: string, mood: MoodTag, pinned: boolean) => {
@@ -278,8 +327,13 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }, 'Đã gửi lời nhắn yêu thương!');
 
       runRemoteMutation((sid, hash) => insertDailyNoteDb(sid, hash, todayKey, newNote, pinned));
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa gửi lời nhắn mới`,
+        body: buildPushSnippet(trimmed),
+        tag: 'daily-note',
+      });
     },
-    [activePersona, persistLocalUpdate, runRemoteMutation, todayKey],
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation, todayKey],
   );
 
   const pinDailyNote = useCallback(
@@ -361,8 +415,15 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       runRemoteMutation((sid, hash) =>
         updateChecklistCompletedByDb(sid, hash, itemId, nextCompletedBy),
       );
+      if (!already) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} vừa hoàn thành chăm sóc hôm nay`,
+          body: buildPushSnippet(target.label),
+          tag: 'daily-checklist',
+        });
+      }
     },
-    [activePersona, persistLocalUpdate, runRemoteMutation],
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
   const addAdHocTask = useCallback(
@@ -488,8 +549,16 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       );
 
       runRemoteMutation((sid, hash) => insertMemoryDb(sid, hash, memory));
+      pushToPartner(
+        buildMomentPushPayload(
+          getPartnerName(activePersona),
+          memory.title,
+          memory.story,
+          Boolean(memory.imageBase64),
+        ),
+      );
     },
-    [activePersona, persistLocalUpdate, runRemoteMutation],
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
   const deleteMemory = useCallback(
@@ -528,8 +597,13 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       );
 
       runRemoteMutation((sid, hash) => insertLoveJarSlipDb(sid, hash, slip));
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa thả mảnh giấy vào Chiếc Lọ`,
+        body: buildPushSnippet(trimmed),
+        tag: 'love-jar',
+      });
     },
-    [activePersona, persistLocalUpdate, runRemoteMutation],
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
   const deleteLoveJarSlip = useCallback(
@@ -546,6 +620,214 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     },
     [persistLocalUpdate, runRemoteMutation],
   );
+
+  // Scheduled Reminders & Exact-Time Notification Scheduler
+  const addReminder = useCallback(
+    (payload: { title: string; time: string; repeatDaily: boolean; targetDate?: string }) => {
+      const trimmed = payload.title.trim();
+      if (!trimmed || !payload.time) return;
+
+      const current = new Date();
+      const reminder: LoveReminder = {
+        id: `rem-${Date.now()}`,
+        title: trimmed,
+        time: payload.time,
+        repeatDaily: payload.repeatDaily,
+        targetDate: payload.targetDate || resolveInitialTargetDate(payload.time, current),
+        enabled: true,
+        timezoneOffsetMinutes: -current.getTimezoneOffset(),
+        createdBy: activePersona,
+        createdAt: current.toISOString(),
+      };
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          reminders: [...(prev.reminders ?? []), reminder].sort((a, b) =>
+            a.time.localeCompare(b.time),
+          ),
+        }),
+        `Đã đặt nhắc nhở lúc ${reminder.time}!`,
+      );
+
+      runRemoteMutation((sid, hash) => insertReminderDb(sid, hash, reminder));
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa đặt nhắc nhở lúc ${reminder.time}`,
+        body: buildPushSnippet(
+          `${reminder.title}${reminder.repeatDaily ? ' (Lặp lại hằng ngày)' : ''}`,
+        ),
+        tag: 'reminder-created',
+      });
+    },
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
+  const toggleReminderEnabled = useCallback(
+    (id: string) => {
+      const target = (stateRef.current.reminders ?? []).find((r) => r.id === id);
+      if (!target) return;
+
+      const current = new Date();
+      const nextEnabled = !target.enabled;
+      const nextTargetDate =
+        nextEnabled && !target.repeatDaily
+          ? resolveInitialTargetDate(target.time, current)
+          : target.targetDate;
+      const todayLocal = getLocalDateKey(current);
+      const shouldResetTriggered =
+        nextEnabled &&
+        target.lastTriggeredDate === todayLocal &&
+        target.time > getCurrentTimeHHmm(current);
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          reminders: (prev.reminders ?? []).map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  enabled: nextEnabled,
+                  targetDate: nextTargetDate,
+                  lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
+                }
+              : r,
+          ),
+        }),
+        nextEnabled ? `Đã bật nhắc nhở lúc ${target.time}.` : 'Đã tạm tắt nhắc nhở.',
+      );
+
+      runRemoteMutation((sid, hash) =>
+        updateReminderDb(sid, hash, id, {
+          enabled: nextEnabled,
+          targetDate: nextTargetDate,
+          ...(shouldResetTriggered ? { lastTriggeredDate: null } : {}),
+        }),
+      );
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const toggleReminderRepeat = useCallback(
+    (id: string) => {
+      const target = (stateRef.current.reminders ?? []).find((r) => r.id === id);
+      if (!target) return;
+
+      const current = new Date();
+      const nextRepeat = !target.repeatDaily;
+      const nextTargetDate = nextRepeat
+        ? target.targetDate
+        : resolveInitialTargetDate(target.time, current);
+      const todayLocal = getLocalDateKey(current);
+      const shouldResetTriggered =
+        nextRepeat &&
+        target.lastTriggeredDate === todayLocal &&
+        target.time > getCurrentTimeHHmm(current);
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          reminders: (prev.reminders ?? []).map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  repeatDaily: nextRepeat,
+                  targetDate: nextTargetDate,
+                  lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
+                }
+              : r,
+          ),
+        }),
+        nextRepeat ? 'Đã mở lặp lại hằng ngày.' : 'Đã tắt lặp lại (chỉ nhắc 1 lần).',
+      );
+
+      runRemoteMutation((sid, hash) =>
+        updateReminderDb(sid, hash, id, {
+          repeatDaily: nextRepeat,
+          targetDate: nextTargetDate,
+          ...(shouldResetTriggered ? { lastTriggeredDate: null } : {}),
+        }),
+      );
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const deleteReminder = useCallback(
+    (id: string) => {
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          reminders: (prev.reminders ?? []).filter((r) => r.id !== id),
+        }),
+        'Đã xóa nhắc nhở.',
+      );
+
+      runRemoteMutation((sid, hash) => deleteReminderDb(sid, hash, id));
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  useEffect(() => {
+    const checkDueReminders = () => {
+      const current = new Date();
+      const dateKey = getLocalDateKey(current);
+      const currentReminders = stateRef.current.reminders ?? [];
+      const dueList = currentReminders.filter((rem) => isReminderDueAt(rem, current));
+      if (dueList.length === 0) return;
+
+      const dueMap = new Map(dueList.map((d) => [d.id, d]));
+
+      persistLocalUpdate((prev) => ({
+        ...prev,
+        reminders: (prev.reminders ?? []).map((rem) =>
+          dueMap.has(rem.id)
+            ? {
+                ...rem,
+                lastTriggeredDate: dateKey,
+                enabled: rem.repeatDaily ? rem.enabled : false,
+              }
+            : rem,
+        ),
+      }));
+
+      for (const rem of dueList) {
+        showToast(`Đến giờ (${rem.time}): ${rem.title}`, 'info');
+        void showLocalReminderNotification(rem, dateKey);
+
+        if (spaceId && passcodeHash) {
+          runRemoteMutation((sid, hash) =>
+            updateReminderDb(sid, hash, rem.id, {
+              lastTriggeredDate: dateKey,
+              ...(rem.repeatDaily ? {} : { enabled: false }),
+            }),
+          );
+          notifyPartnerDevices({
+            spaceId,
+            passcodeHash,
+            senderPersona: activePersona,
+            ...buildReminderPushPayload(rem, dateKey),
+          }).catch(() => {});
+        }
+      }
+    };
+
+    let alignedTimeout: number | undefined;
+    const scheduleAlignedMinuteTick = () => {
+      const msUntilNextMinute = 60_000 - (Date.now() % 60_000) + 120;
+      alignedTimeout = window.setTimeout(() => {
+        checkDueReminders();
+        scheduleAlignedMinuteTick();
+      }, msUntilNextMinute);
+    };
+
+    checkDueReminders();
+    scheduleAlignedMinuteTick();
+    const fallbackInterval = window.setInterval(checkDueReminders, 10_000);
+
+    return () => {
+      if (alignedTimeout) window.clearTimeout(alignedTimeout);
+      window.clearInterval(fallbackInterval);
+    };
+  }, [activePersona, passcodeHash, persistLocalUpdate, runRemoteMutation, showToast, spaceId]);
 
   // Music & Offline Ambient Audio
   const activeTrack = useMemo(
@@ -569,6 +851,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     if (tracks.length === 0) return;
     const idx = tracks.findIndex((t) => t.id === stateRef.current.music.activeTrackId);
     const next = tracks[(idx + 1) % tracks.length];
+    remoteUpdatedTrackIdRef.current = null;
     const nextMusic = { ...stateRef.current.music, activeTrackId: next.id };
     persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
     syncMusicToCloudIfUnlocked(nextMusic);
@@ -579,6 +862,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     if (tracks.length === 0) return;
     const idx = tracks.findIndex((t) => t.id === stateRef.current.music.activeTrackId);
     const prevIdx = idx <= 0 ? tracks.length - 1 : idx - 1;
+    remoteUpdatedTrackIdRef.current = null;
     const nextMusic = { ...stateRef.current.music, activeTrackId: tracks[prevIdx].id };
     persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
     syncMusicToCloudIfUnlocked(nextMusic);
@@ -591,10 +875,29 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     onNextTrack: nextTrack,
   });
 
+  useEffect(() => {
+    if (!isUnlocked || !youtubePlayer.isPlaying || !activeTrack) return;
+
+    if (remoteUpdatedTrackIdRef.current === activeTrack.id) {
+      remoteUpdatedTrackIdRef.current = null;
+      return;
+    }
+
+    const nowMs = Date.now();
+    const last = lastNotifiedMusicRef.current;
+    if (last && last.trackId === activeTrack.id && nowMs - last.sentAt < 5 * 60 * 1000) {
+      return;
+    }
+
+    lastNotifiedMusicRef.current = { trackId: activeTrack.id, sentAt: nowMs };
+    pushToPartner(buildMusicPushPayload(getPartnerName(activePersona), activeTrack.title));
+  }, [activePersona, activeTrack, getPartnerName, isUnlocked, pushToPartner, youtubePlayer.isPlaying]);
+
   const selectTrack = useCallback(
     (trackId: string, autoPlay = true) => {
       const target = stateRef.current.music.customTracks.find((t) => t.id === trackId);
       if (!target) return;
+      remoteUpdatedTrackIdRef.current = null;
       const nextMusic = { ...stateRef.current.music, activeTrackId: trackId };
       persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
       syncMusicToCloudIfUnlocked(nextMusic);
@@ -631,6 +934,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         };
       }
 
+      remoteUpdatedTrackIdRef.current = null;
       persistLocalUpdate(
         (prev) => ({ ...prev, music: nextMusic }),
         saveToList ? 'Đã thêm bài hát vào danh sách yêu thích!' : undefined,
@@ -704,8 +1008,13 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       };
       persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }), 'Đã cập nhật ảnh nền kỷ niệm!');
       runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa đổi ảnh nền khoảnh khắc`,
+        body: 'Mở Yêu Mỗi Ngày để ngắm bức ảnh nền mới của hai bạn nhé!',
+        tag: 'background-updated',
+      });
     },
-    [persistLocalUpdate, runRemoteMutation],
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
   const updateThemeVisuals = useCallback(
@@ -859,6 +1168,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         deleteMemory,
         addLoveJarSlip,
         deleteLoveJarSlip,
+        addReminder,
+        toggleReminderEnabled,
+        toggleReminderRepeat,
+        deleteReminder,
         activeTrack,
         youtubePlayer,
         selectTrack,

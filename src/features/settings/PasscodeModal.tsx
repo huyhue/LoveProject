@@ -87,6 +87,7 @@ export function PasscodeModal() {
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
           Nhập mã bí mật chung để thêm lời nhắn, tick checklist, tải ảnh kỷ niệm hoặc chỉnh sửa cài đặt.
+          Mỗi lần mở khóa sẽ giữ đăng nhập trong 7 ngày.
         </p>
 
         {/* Persona Switcher */}

@@ -1,6 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPasscode, sha256Sync, verifyPasscode } from '../cryptoService';
 import {
+  AUTH_SESSION_TTL_MS,
+  clearAuthSession,
+  readValidAuthSession,
+  writeAuthSession,
+} from '../../context/AuthGateContext';
+import {
+  buildMomentPushPayload,
+  buildMusicPushPayload,
+  buildPushSnippet,
+  urlBase64ToUint8Array,
+} from '../pushNotificationService';
+import {
+  buildReminderPushPayload,
+  describeReminderSchedule,
+  isReminderDueAt,
+  resolveInitialTargetDate,
+} from '../reminderService';
+import {
   calculateDaysTogether,
   calculateDurationBreakdown,
   getLocalDateKey,
@@ -151,5 +169,90 @@ describe('storageService & cryptoService', () => {
     expect(asyncHash).toBe(syncHash);
     expect(await verifyPasscode('0122', asyncHash)).toBe(true);
     expect(await verifyPasscode('9999', asyncHash)).toBe(false);
+  });
+
+  it('converts VAPID base64url public key and builds clean push snippets', () => {
+    const bytes = urlBase64ToUint8Array(
+      'BPJrbyT1m746iJbN34cmQOUEC7ySqatVXkGd7qBH6AUmMddJhqKbwPi6LxW7bNDNIJQNSt1rEJIfUX4R8LI4agQ',
+    );
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(bytes.length).toBe(65);
+    expect(bytes[0]).toBe(0x04);
+
+    expect(buildPushSnippet('  Hôm nay\n  nhớ ăn tối   nhé  ')).toBe('Hôm nay nhớ ăn tối nhé');
+    expect(buildPushSnippet('a'.repeat(100), 20)).toBe(`${'a'.repeat(17)}...`);
+
+    expect(buildMusicPushPayload('Gia Huy', 'Hơn Cả Yêu – Đức Phúc')).toEqual({
+      title: 'Gia Huy đang nghe nhạc',
+      body: 'Đang phát: Hơn Cả Yêu – Đức Phúc',
+      tag: 'music-playing',
+    });
+
+    expect(buildMomentPushPayload('Thanh Yên', 'Đà Lạt chiều mưa', 'Cùng uống trà ấm', true)).toEqual({
+      title: 'Thanh Yên vừa đăng khoảnh khắc mới',
+      body: '[Ảnh mới] Đà Lạt chiều mưa — Cùng uống trà ấm',
+      tag: 'memory-added',
+    });
+  });
+
+  it('evaluates scheduled reminders exact-time firing and daily repeat toggle', () => {
+    const now = new Date(2026, 10, 30, 22, 30, 0); // 2026-11-30 22:30
+    expect(resolveInitialTargetDate('22:45', now)).toBe('2026-11-30');
+    expect(resolveInitialTargetDate('08:00', now)).toBe('2026-12-01');
+
+    const repeatingReminder = {
+      id: 'rem-1',
+      title: 'Uống nước ấm',
+      time: '22:30',
+      repeatDaily: true,
+      targetDate: '2026-11-29',
+      enabled: true,
+      timezoneOffsetMinutes: 420,
+      createdBy: 'gia_huy' as const,
+      createdAt: now.toISOString(),
+    };
+    expect(isReminderDueAt(repeatingReminder, now)).toBe(true);
+    expect(
+      isReminderDueAt({ ...repeatingReminder, lastTriggeredDate: '2026-11-30' }, now),
+    ).toBe(false);
+    expect(describeReminderSchedule(repeatingReminder, now)).toBe('Hôm nay · 22:30');
+
+    const oneTimeOtherDay = {
+      ...repeatingReminder,
+      repeatDaily: false,
+      targetDate: '2026-12-01',
+    };
+    expect(isReminderDueAt(oneTimeOtherDay, now)).toBe(false);
+    expect(describeReminderSchedule(oneTimeOtherDay, now)).toBe('Ngày mai · 22:30');
+    expect(buildReminderPushPayload(repeatingReminder, '2026-11-30')).toEqual({
+      title: 'Nhắc nhở lúc 22:30',
+      body: 'Uống nước ấm',
+      tag: 'reminder-rem-1-2026-11-30',
+    });
+  });
+
+  it('persists unlock session for 7 days and expires after 1 week', () => {
+    localStorage.clear();
+    const baseMs = 1_700_000_000_000;
+    expect(AUTH_SESSION_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+
+    writeAuthSession({
+      unlocked: true,
+      passcodeHash: 'abc123',
+      persona: 'thanh_yen',
+      expiresAt: baseMs + AUTH_SESSION_TTL_MS,
+    });
+
+    // Valid right before 7 days
+    expect(readValidAuthSession(baseMs + AUTH_SESSION_TTL_MS - 1_000)).toEqual({
+      unlocked: true,
+      passcodeHash: 'abc123',
+      persona: 'thanh_yen',
+      expiresAt: baseMs + AUTH_SESSION_TTL_MS,
+    });
+
+    // Expired right at 7 days
+    expect(readValidAuthSession(baseMs + AUTH_SESSION_TTL_MS)).toBeNull();
+    clearAuthSession();
   });
 });

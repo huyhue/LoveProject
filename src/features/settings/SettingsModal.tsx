@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   Calendar,
   Download,
   Flag,
@@ -16,6 +17,7 @@ import {
 import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
+import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
 import { exportBackupJson, parseBackupJson } from '../../services/storageService';
@@ -43,6 +45,14 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [msRepeat, setMsRepeat] = useState(true);
 
   const { isStandalone, isIos, canNativePrompt, triggerInstall } = usePwaInstall();
+  const {
+    supported: pushSupported,
+    permission: pushPermission,
+    isSubscribed: pushSubscribed,
+    isBusy: pushBusy,
+    needsIosHomeScreen,
+    enableNotifications,
+  } = usePushNotifications();
   const importRef = useRef<HTMLInputElement | null>(null);
 
   const handleAddMilestone = (e: React.FormEvent) => {
@@ -351,6 +361,75 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   </ol>
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* 5. Web Push Notifications */}
+        <div className="glass-card space-y-3 rounded-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
+              <Bell className="h-4 w-4 text-primary" />
+              Thông báo đẩy trên thiết bị (Web Push)
+            </h3>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                pushSubscribed
+                  ? 'bg-mint-soft/15 text-mint-soft'
+                  : 'bg-white/10 text-on-surface-variant'
+              }`}
+            >
+              {needsIosHomeScreen
+                ? 'Cần mở từ Màn hình chính'
+                : !pushSupported
+                  ? 'Chưa hỗ trợ'
+                  : pushPermission === 'denied'
+                    ? 'Đang bị chặn'
+                    : pushSubscribed
+                      ? 'Đã bật'
+                      : 'Chưa bật'}
+            </span>
+          </div>
+
+          <p className="text-xs leading-relaxed text-on-surface-variant">
+            Nhận thông báo khi người thương gửi lời nhắn, hoàn thành chăm sóc, đăng khoảnh khắc mới,
+            đổi ảnh nền, thả giấy Love Jar hoặc bắt đầu nghe một bài nhạc.
+          </p>
+
+          {needsIosHomeScreen ? (
+            <div className="rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed text-on-surface">
+              Trên iPhone/iPad (iOS 16.4+), hãy thực hiện bước{' '}
+              <strong>Thêm vào MH chính</strong> ở trên rồi mở app từ biểu tượng ngoài màn hình
+              chính để bật Web Push.
+            </div>
+          ) : !pushSupported ? (
+            <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-xs text-on-surface-variant">
+              Trình duyệt hiện tại không hỗ trợ Web Push. Hãy thử bằng Chrome, Edge hoặc Safari PWA.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {pushPermission === 'denied' && (
+                <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                  Quyền thông báo đang bị chặn trong cài đặt trình duyệt. Hãy bật lại quyền Thông
+                  báo cho trang này rồi bấm đăng ký lại.
+                </div>
+              )}
+
+              {pushSubscribed ? (
+                <p className="text-xs text-mint-soft">
+                  Thiết bị này đã bật thông báo đẩy và luôn sẵn sàng nhận tin từ người thương.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void enableNotifications()}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-primary to-secondary px-4 text-xs font-semibold text-on-primary shadow-md transition hover:brightness-105 disabled:opacity-60"
+                >
+                  <Bell className="h-4 w-4" />
+                  <span>{pushBusy ? 'Đang đăng ký...' : 'Bật thông báo trên thiết bị này'}</span>
+                </button>
+              )}
             </div>
           )}
         </div>
