@@ -1,5 +1,16 @@
 import { useMemo, useState } from 'react';
-import { AlarmClock, CalendarHeart, Cake, Clock, Eye, EyeOff, Flag, Pin, Sparkles } from 'lucide-react';
+import {
+  AlarmClock,
+  CalendarHeart,
+  Cake,
+  Clock,
+  Dices,
+  Eye,
+  EyeOff,
+  Flag,
+  Pin,
+  Sparkles,
+} from 'lucide-react';
 import {
   calculateDaysTogether,
   calculateDurationBreakdown,
@@ -20,6 +31,7 @@ export interface CenterpieceCounterProps {
   readonly getPartnerName: (id: PersonaId) => string;
   readonly onOpenDailyCare: () => void;
   readonly onOpenReminders?: () => void;
+  readonly onOpenWheel?: () => void;
 }
 
 export function CenterpieceCounter({
@@ -31,6 +43,7 @@ export function CenterpieceCounter({
   getPartnerName,
   onOpenDailyCare,
   onOpenReminders,
+  onOpenWheel,
 }: CenterpieceCounterProps) {
   const [zenMode, setZenMode] = useState(false);
 
@@ -131,21 +144,36 @@ export function CenterpieceCounter({
             </div>
           </button>
 
-          {/* Next Upcoming Reminder Pill */}
-          {nextReminder && onOpenReminders && (
-            <button
-              type="button"
-              onClick={onOpenReminders}
-              className="glass-pill mt-3 inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-on-surface transition hover:border-primary/45 active:scale-95"
-            >
-              <AlarmClock className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className="truncate">
-                <strong className="font-medium text-secondary">
-                  {describeReminderSchedule(nextReminder, now)}
-                </strong>{' '}
-                · {nextReminder.title}
-              </span>
-            </button>
+          {/* Quick Action Pills: Upcoming Reminder + "Hôm nay ăn gì?" Wheel */}
+          {(nextReminder || onOpenWheel) && (
+            <div className="mt-3 flex max-w-full flex-wrap items-center justify-center gap-2">
+              {nextReminder && onOpenReminders && (
+                <button
+                  type="button"
+                  onClick={onOpenReminders}
+                  className="glass-pill inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-on-surface transition hover:border-primary/45 active:scale-95"
+                >
+                  <AlarmClock className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span className="truncate">
+                    <strong className="font-medium text-secondary">
+                      {describeReminderSchedule(nextReminder, now)}
+                    </strong>{' '}
+                    · {nextReminder.title}
+                  </span>
+                </button>
+              )}
+
+              {onOpenWheel && (
+                <button
+                  type="button"
+                  onClick={onOpenWheel}
+                  className="glass-pill inline-flex items-center gap-1.5 rounded-full border border-secondary/35 px-3.5 py-1.5 text-xs font-medium text-secondary transition hover:border-secondary/65 hover:bg-secondary/15 active:scale-95"
+                >
+                  <Dices className="h-3.5 w-3.5 shrink-0" />
+                  <span>Hôm nay ăn gì?</span>
+                </button>
+              )}
+            </div>
           )}
 
           {/* Upcoming Milestones */}

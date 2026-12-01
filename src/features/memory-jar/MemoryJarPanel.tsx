@@ -19,6 +19,7 @@ import { useLoveApp } from '../../context/LoveAppContext';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
 import { compressImageFile } from '../../services/imageCompressor';
 import { LoveJarCategory, LoveJarSlip, MemoryTag } from '../../types/app';
+import { MemoryMapTab } from './MemoryMapTab';
 
 export interface MemoryJarPanelProps {
   readonly isOpen: boolean;
@@ -52,9 +53,10 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
     showToast,
   } = useLoveApp();
 
-  const [tab, setTab] = useState<'memories' | 'love_jar'>('memories');
+  const [tab, setTab] = useState<'memories' | 'map' | 'love_jar'>('memories');
   const [tagFilter, setTagFilter] = useState<MemoryTag | 'all'>('all');
   const [showMemoryForm, setShowMemoryForm] = useState(false);
+  const [showPinForm, setShowPinForm] = useState(false);
   const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDate, setEditDate] = useState('');
@@ -161,7 +163,7 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               <button
                 type="button"
                 onClick={() => setTab('memories')}
-                className={`min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium transition ${
+                className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
                   tab === 'memories' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
                 }`}
               >
@@ -169,8 +171,17 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               </button>
               <button
                 type="button"
+                onClick={() => setTab('map')}
+                className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
+                  tab === 'map' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
+                }`}
+              >
+                Bản đồ
+              </button>
+              <button
+                type="button"
                 onClick={() => setTab('love_jar')}
-                className={`min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium transition ${
+                className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
                   tab === 'love_jar' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
                 }`}
               >
@@ -182,13 +193,20 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               onClick={() =>
                 requireWriteAccess(() => {
                   if (tab === 'memories') setShowMemoryForm((v) => !v);
+                  else if (tab === 'map') setShowPinForm((v) => !v);
                   else setShowSlipForm((v) => !v);
                 })
               }
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary transition hover:brightness-105"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>{tab === 'memories' ? 'Thêm khoảnh khắc' : 'Thả mảnh giấy'}</span>
+              <span>
+                {tab === 'memories'
+                  ? 'Thêm khoảnh khắc'
+                  : tab === 'map'
+                    ? 'Ghim điểm mới'
+                    : 'Thả mảnh giấy'}
+              </span>
             </button>
           </div>
         }
@@ -495,6 +513,12 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               </div>
             )}
           </div>
+        ) : tab === 'map' ? (
+          <MemoryMapTab
+            showPinForm={showPinForm}
+            onClosePinForm={() => setShowPinForm(false)}
+            onOpenLightbox={setLightboxImage}
+          />
         ) : (
           /* Love Jar Tab */
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

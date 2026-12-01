@@ -11,6 +11,7 @@ import { MusicThemePanel } from './features/music-player/MusicThemePanel';
 import { RemindersPanel } from './features/reminders/RemindersPanel';
 import { PasscodeModal } from './features/settings/PasscodeModal';
 import { SettingsModal } from './features/settings/SettingsModal';
+import { DecisionWheelModal } from './features/wheel/DecisionWheelModal';
 
 function LoveSpaceShell() {
   const { isUnlocked, activePersona, switchPersona, openPasscodeModal, lock } = useAuthGate();
@@ -60,6 +61,7 @@ function LoveSpaceShell() {
           getPartnerName={getPartnerName}
           onOpenDailyCare={() => setActivePanel('daily_care')}
           onOpenReminders={() => setActivePanel('reminders')}
+          onOpenWheel={() => setActivePanel('wheel')}
         />
       </main>
 
@@ -78,6 +80,10 @@ function LoveSpaceShell() {
       />
       <RemindersPanel
         isOpen={activePanel === 'reminders'}
+        onClose={() => setActivePanel('none')}
+      />
+      <DecisionWheelModal
+        isOpen={activePanel === 'wheel'}
         onClose={() => setActivePanel('none')}
       />
       <MusicThemePanel

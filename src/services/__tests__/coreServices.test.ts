@@ -18,6 +18,8 @@ import {
   isReminderDueAt,
   resolveInitialTargetDate,
 } from '../reminderService';
+import { buildGoogleMapsDirectionsUrl, formatCoordinates } from '../mapService';
+import { computeWheelTargetRotation, describeWheelSliceArc } from '../wheelService';
 import {
   calculateDaysTogether,
   calculateDurationBreakdown,
@@ -254,5 +256,17 @@ describe('storageService & cryptoService', () => {
     // Expired right at 7 days
     expect(readValidAuthSession(baseMs + AUTH_SESSION_TTL_MS)).toBeNull();
     clearAuthSession();
+  });
+
+  it('computes SVG decision wheel rotations and map helper links cleanly', () => {
+    // 4 slices -> slice 0 center is at 45 deg, so to align with 0 deg pointer target mod is 315
+    const rot = computeWheelTargetRotation(0, 0, 4, 5);
+    expect(rot).toBe(5 * 360 + 315);
+    expect(describeWheelSliceArc(160, 160, 152, 0, 90)).toContain('A 152 152 0 0 0');
+
+    expect(buildGoogleMapsDirectionsUrl(11.8322, 108.5324)).toBe(
+      'https://www.google.com/maps/search/?api=1&query=11.832200,108.532400',
+    );
+    expect(formatCoordinates(10.776912, 106.700945)).toBe('10.7769, 106.7009');
   });
 });

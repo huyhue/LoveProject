@@ -27,7 +27,9 @@ import {
   deleteDailyNoteDb,
   deleteLoveJarSlipDb,
   deleteMemoryDb,
+  deleteMemoryPinDb,
   deleteReminderDb,
+  deleteWheelOptionDb,
   fetchLoveSpaceFromSupabase,
   importBackupToSupabaseDb,
   insertAdHocChecklistItemDb,
@@ -35,7 +37,9 @@ import {
   insertDailyNoteDb,
   insertLoveJarSlipDb,
   insertMemoryDb,
+  insertMemoryPinDb,
   insertReminderDb,
+  insertWheelOptionDb,
   subscribeToSpaceChanges,
   syncCareTemplatesDb,
   togglePinDailyNoteDb,
@@ -43,6 +47,7 @@ import {
   updateCoupleSpaceDb,
   updateMemoryDb,
   updateReminderDb,
+  updateWheelOptionDb,
 } from '../services/supabaseRepository';
 import {
   ActivePanel,
@@ -51,11 +56,14 @@ import {
   LoveAppState,
   LoveJarCategory,
   LoveReminder,
+  MemoryPin,
   MemoryTag,
   MoodTag,
   PersonaId,
   ThemeConfig,
   ThemeId,
+  WheelCategory,
+  WheelOption,
   YouTubeTrack,
 } from '../types/app';
 import { useAuthGate } from './AuthGateContext';
@@ -117,6 +125,24 @@ interface LoveAppContextValue {
   toggleReminderEnabled: (id: string) => void;
   toggleReminderRepeat: (id: string) => void;
   deleteReminder: (id: string) => void;
+
+  // Decision Wheel ("Hôm nay ăn gì / Đi đâu?")
+  addWheelOption: (payload: { category: WheelCategory; label: string; note?: string }) => void;
+  toggleWheelOptionActive: (id: string) => void;
+  deleteWheelOption: (id: string) => void;
+  announceWheelDecision: (option: WheelOption) => void;
+
+  // Memory Map ("Bản đồ hành trình")
+  addMemoryPin: (payload: {
+    title: string;
+    placeName: string;
+    date: string;
+    note: string;
+    lat: number;
+    lng: number;
+    photos: string[];
+  }) => void;
+  deleteMemoryPin: (id: string) => void;
 
   // Music
   activeTrack: YouTubeTrack | undefined;
@@ -862,6 +888,133 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     };
   }, [activePersona, passcodeHash, persistLocalUpdate, runRemoteMutation, showToast, spaceId]);
 
+  // Decision Wheel Actions
+  const addWheelOption = useCallback(
+    (payload: { category: WheelCategory; label: string; note?: string }) => {
+      const trimmed = payload.label.trim();
+      if (!trimmed) return;
+      const option: WheelOption = {
+        id: `wheel-${Date.now()}`,
+        category: payload.category,
+        label: trimmed,
+        note: payload.note?.trim() || undefined,
+        isActive: true,
+        createdBy: activePersona,
+        createdAt: new Date().toISOString(),
+      };
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          wheelOptions: [...(prev.wheelOptions ?? []), option],
+        }),
+        `Đã thêm "${trimmed}" vào vòng quay!`,
+      );
+      runRemoteMutation((sid, hash) => insertWheelOptionDb(sid, hash, option));
+    },
+    [activePersona, persistLocalUpdate, runRemoteMutation],
+  );
+
+  const toggleWheelOptionActive = useCallback(
+    (id: string) => {
+      const target = (stateRef.current.wheelOptions ?? []).find((o) => o.id === id);
+      if (!target) return;
+      const nextActive = !target.isActive;
+      persistLocalUpdate((prev) => ({
+        ...prev,
+        wheelOptions: (prev.wheelOptions ?? []).map((o) =>
+          o.id === id ? { ...o, isActive: nextActive } : o,
+        ),
+      }));
+      runRemoteMutation((sid, hash) => updateWheelOptionDb(sid, hash, id, nextActive));
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const deleteWheelOption = useCallback(
+    (id: string) => {
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          wheelOptions: (prev.wheelOptions ?? []).filter((o) => o.id !== id),
+        }),
+        'Đã xóa lựa chọn khỏi vòng quay.',
+      );
+      runRemoteMutation((sid, hash) => deleteWheelOptionDb(sid, hash, id));
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const announceWheelDecision = useCallback(
+    (option: WheelOption) => {
+      showToast(`Chốt đơn hôm nay: ${option.label}!`, 'success');
+      if (spaceId && passcodeHash) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} vừa chốt đơn kèo hôm nay`,
+          body: buildPushSnippet(
+            option.note ? `${option.label} — ${option.note}` : option.label,
+          ),
+          tag: 'wheel-decision',
+        });
+      }
+    },
+    [activePersona, getPartnerName, passcodeHash, pushToPartner, showToast, spaceId],
+  );
+
+  // Memory Map Actions
+  const addMemoryPin = useCallback(
+    (payload: {
+      title: string;
+      placeName: string;
+      date: string;
+      note: string;
+      lat: number;
+      lng: number;
+      photos: string[];
+    }) => {
+      const pin: MemoryPin = {
+        id: `pin-${Date.now()}`,
+        title: payload.title.trim(),
+        placeName: payload.placeName.trim(),
+        date: payload.date,
+        note: payload.note.trim(),
+        lat: payload.lat,
+        lng: payload.lng,
+        photos: payload.photos.slice(0, 2),
+        author: activePersona,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          memoryPins: [pin, ...(prev.memoryPins ?? [])],
+        }),
+        'Đã ghim địa điểm mới lên Bản đồ hành trình!',
+      );
+      runRemoteMutation((sid, hash) => insertMemoryPinDb(sid, hash, pin));
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa ghim địa điểm mới`,
+        body: buildPushSnippet(`${pin.title} · ${pin.placeName}`),
+        tag: 'memory-pin-added',
+      });
+    },
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
+  const deleteMemoryPin = useCallback(
+    (id: string) => {
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          memoryPins: (prev.memoryPins ?? []).filter((p) => p.id !== id),
+        }),
+        'Đã gỡ điểm ghim khỏi bản đồ.',
+      );
+      runRemoteMutation((sid, hash) => deleteMemoryPinDb(sid, hash, id));
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
   // Music & Offline Ambient Audio
   const activeTrack = useMemo(
     () =>
@@ -1206,6 +1359,12 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         toggleReminderEnabled,
         toggleReminderRepeat,
         deleteReminder,
+        addWheelOption,
+        toggleWheelOptionActive,
+        deleteWheelOption,
+        announceWheelDecision,
+        addMemoryPin,
+        deleteMemoryPin,
         activeTrack,
         youtubePlayer,
         selectTrack,

@@ -274,6 +274,9 @@ Vì trình duyệt giới hạn `localStorage` trong khoảng **~5MB** (tùy tr�
 - **Nhắc nhở công việc theo giờ (`reminderService.ts` · `RemindersPanel.tsx` · `process-reminders`):**
   - Lưu lịch nhắc gồm công việc, giờ `HH:mm`, chế độ tắt/mở lặp lại hằng ngày (`repeatDaily`), ngày hẹn (`targetDate`), và trạng thái `enabled`.
   - Bộ lập lịch trong `LoveAppContext` canh đúng đầu phút để hiển thị Toast, `showNotification` qua Service Worker (dùng `tag` cố định theo ngày để tránh trùng lặp), và tự tắt nhắc nhở 1 lần sau khi đã thông báo; đồng thời đi kèm migration `love_reminders` + `pg_cron`/`pg_net` gọi Edge Function `process-reminders`.
+- **Vòng quay & Bản đồ hành trình (`wheelService.ts` · `DecisionWheelModal.tsx` · `mapService.ts` · `MemoryMapTab.tsx`):**
+  - Vòng quay SVG xoay bằng CSS `cubic-bezier(0.17, 0.67, 0.12, 0.99)` kết hợp âm thanh procedural Web Audio API và thông báo Web Push khi bấm chốt đơn (`love_wheel_options`).
+  - Bản đồ hành trình dùng `leaflet` + OpenStreetMap tiles (phủ bộ lọc CSS nền tối) + OpenStreetMap Nominatim search + Geolocation GPS, hỗ trợ 1–2 ảnh nén mỗi điểm ghim (`memory_pins`).
 
 ---
 

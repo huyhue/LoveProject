@@ -9,9 +9,12 @@ import {
   LoveJarSlip,
   LoveReminder,
   MemoryItem,
+  MemoryPin,
   MusicConfig,
   PersonaId,
   ThemeConfig,
+  WheelCategory,
+  WheelOption,
 } from '../types/app';
 import { getLocalDateKey } from './dateCalculator';
 import { createSeedState } from './seedData';
@@ -102,6 +105,29 @@ interface ReminderRow {
   created_at: string;
 }
 
+interface WheelOptionRow {
+  id: string;
+  category: WheelCategory;
+  label: string;
+  note: string | null;
+  is_active: boolean;
+  created_by: PersonaId;
+  created_at: string;
+}
+
+interface MemoryPinRow {
+  id: string;
+  title: string;
+  place_name: string;
+  visit_date: string;
+  note: string;
+  lat: number;
+  lng: number;
+  photos: string[] | null;
+  author: PersonaId;
+  created_at: string;
+}
+
 export interface RemoteSpaceSnapshot {
   spaceId: string;
   appState: LoveAppState;
@@ -137,6 +163,8 @@ export async function fetchLoveSpaceFromSupabase(
     memoriesRes,
     jarRes,
     remindersRes,
+    wheelRes,
+    pinsRes,
   ] = await Promise.all([
     client
       .from('custom_milestones')
@@ -176,6 +204,16 @@ export async function fetchLoveSpaceFromSupabase(
       )
       .eq('space_id', space.id)
       .order('remind_time', { ascending: true }),
+    client
+      .from('love_wheel_options')
+      .select('id, category, label, note, is_active, created_by, created_at')
+      .eq('space_id', space.id)
+      .order('created_at', { ascending: true }),
+    client
+      .from('memory_pins')
+      .select('id, title, place_name, visit_date, note, lat, lng, photos, author, created_at')
+      .eq('space_id', space.id)
+      .order('visit_date', { ascending: false }),
   ]);
 
   const fallback = createSeedState();
@@ -267,6 +305,31 @@ export async function fetchLoveSpaceFromSupabase(
           lastTriggeredDate: r.last_triggered_date ?? undefined,
           createdBy: r.created_by,
           createdAt: r.created_at,
+        })),
+    wheelOptions: wheelRes.error
+      ? (loadAppState().wheelOptions ?? fallback.wheelOptions ?? [])
+      : ((wheelRes.data ?? []) as WheelOptionRow[]).map((w) => ({
+          id: w.id,
+          category: w.category,
+          label: w.label,
+          note: w.note ?? undefined,
+          isActive: w.is_active,
+          createdBy: w.created_by,
+          createdAt: w.created_at,
+        })),
+    memoryPins: pinsRes.error
+      ? (loadAppState().memoryPins ?? fallback.memoryPins ?? [])
+      : ((pinsRes.data ?? []) as MemoryPinRow[]).map((p) => ({
+          id: p.id,
+          title: p.title,
+          placeName: p.place_name,
+          date: p.visit_date,
+          note: p.note,
+          lat: p.lat,
+          lng: p.lng,
+          photos: Array.isArray(p.photos) ? p.photos : [],
+          author: p.author,
+          createdAt: p.created_at,
         })),
     music: space.music_config?.customTracks ? space.music_config : fallback.music,
     theme: space.theme_config?.activeTheme ? space.theme_config : fallback.theme,
@@ -786,6 +849,16 @@ export function subscribeToSpaceChanges(
       { event: '*', schema: 'public', table: 'love_reminders', filter: `space_id=eq.${spaceId}` },
       scheduleRefresh,
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'love_wheel_options', filter: `space_id=eq.${spaceId}` },
+      scheduleRefresh,
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'memory_pins', filter: `space_id=eq.${spaceId}` },
+      scheduleRefresh,
+    )
     .subscribe();
 
   return () => {
@@ -878,9 +951,9 @@ export async function invokeSendPushDb(
   };
 }
 
-function isMissingRemindersTableError(message: string): boolean {
+function isMissingOptionalTableError(message: string, tableName: string): boolean {
   return (
-    message.includes('love_reminders') &&
+    message.includes(tableName) &&
     (message.includes('does not exist') ||
       message.includes('Could not find the table') ||
       message.includes('schema cache'))
@@ -906,7 +979,7 @@ export async function insertReminderDb(
     created_by: reminder.createdBy,
     created_at: reminder.createdAt,
   });
-  if (error && !isMissingRemindersTableError(error.message)) {
+  if (error && !isMissingOptionalTableError(error.message, 'love_reminders')) {
     throw new Error(error.message);
   }
 }
@@ -938,7 +1011,7 @@ export async function updateReminderDb(
     .update(dbPatch)
     .eq('space_id', spaceId)
     .eq('id', reminderId);
-  if (error && !isMissingRemindersTableError(error.message)) {
+  if (error && !isMissingOptionalTableError(error.message, 'love_reminders')) {
     throw new Error(error.message);
   }
 }
@@ -954,7 +1027,101 @@ export async function deleteReminderDb(
     .delete()
     .eq('space_id', spaceId)
     .eq('id', reminderId);
-  if (error && !isMissingRemindersTableError(error.message)) {
+  if (error && !isMissingOptionalTableError(error.message, 'love_reminders')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function insertWheelOptionDb(
+  spaceId: string,
+  passcodeHash: string,
+  option: WheelOption,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client.from('love_wheel_options').insert({
+    id: option.id,
+    space_id: spaceId,
+    category: option.category,
+    label: option.label,
+    note: option.note ?? null,
+    is_active: option.isActive,
+    created_by: option.createdBy,
+    created_at: option.createdAt,
+  });
+  if (error && !isMissingOptionalTableError(error.message, 'love_wheel_options')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateWheelOptionDb(
+  spaceId: string,
+  passcodeHash: string,
+  optionId: string,
+  isActive: boolean,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_wheel_options')
+    .update({ is_active: isActive })
+    .eq('space_id', spaceId)
+    .eq('id', optionId);
+  if (error && !isMissingOptionalTableError(error.message, 'love_wheel_options')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteWheelOptionDb(
+  spaceId: string,
+  passcodeHash: string,
+  optionId: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_wheel_options')
+    .delete()
+    .eq('space_id', spaceId)
+    .eq('id', optionId);
+  if (error && !isMissingOptionalTableError(error.message, 'love_wheel_options')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function insertMemoryPinDb(
+  spaceId: string,
+  passcodeHash: string,
+  pin: MemoryPin,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client.from('memory_pins').insert({
+    id: pin.id,
+    space_id: spaceId,
+    title: pin.title,
+    place_name: pin.placeName,
+    visit_date: pin.date,
+    note: pin.note,
+    lat: pin.lat,
+    lng: pin.lng,
+    photos: pin.photos,
+    author: pin.author,
+    created_at: pin.createdAt,
+  });
+  if (error && !isMissingOptionalTableError(error.message, 'memory_pins')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteMemoryPinDb(
+  spaceId: string,
+  passcodeHash: string,
+  pinId: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('memory_pins')
+    .delete()
+    .eq('space_id', spaceId)
+    .eq('id', pinId);
+  if (error && !isMissingOptionalTableError(error.message, 'memory_pins')) {
     throw new Error(error.message);
   }
 }

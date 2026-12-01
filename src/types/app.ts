@@ -10,7 +10,32 @@ export type LoveJarCategory = 'reason' | 'soothe' | 'promise';
 
 export type MemoryTag = 'date' | 'milestone' | 'daily' | 'surprise';
 
-export type ActivePanel = 'none' | 'daily_care' | 'reminders' | 'music_theme' | 'memory_jar' | 'settings';
+export type ActivePanel = 'none' | 'daily_care' | 'reminders' | 'wheel' | 'music_theme' | 'memory_jar' | 'settings';
+
+export type WheelCategory = 'food' | 'place' | 'home';
+
+export interface WheelOption {
+  id: string;
+  category: WheelCategory;
+  label: string;
+  note?: string;
+  isActive: boolean;
+  createdBy: PersonaId;
+  createdAt: string;
+}
+
+export interface MemoryPin {
+  id: string;
+  title: string;
+  placeName: string;
+  date: string; // YYYY-MM-DD
+  note: string;
+  lat: number;
+  lng: number;
+  photos: string[]; // up to 2 photos
+  author: PersonaId;
+  createdAt: string;
+}
 
 export interface LoveReminder {
   id: string;
@@ -129,6 +154,8 @@ export interface LoveAppState {
   memories: MemoryItem[];
   loveJar: LoveJarSlip[];
   reminders?: LoveReminder[];
+  wheelOptions?: WheelOption[];
+  memoryPins?: MemoryPin[];
   music: MusicConfig;
   theme: ThemeConfig;
 }

@@ -37,6 +37,11 @@ vi.mock('../services/supabaseRepository', async () => {
     insertReminderDb: vi.fn(async () => {}),
     updateReminderDb: vi.fn(async () => {}),
     deleteReminderDb: vi.fn(async () => {}),
+    insertWheelOptionDb: vi.fn(async () => {}),
+    updateWheelOptionDb: vi.fn(async () => {}),
+    deleteWheelOptionDb: vi.fn(async () => {}),
+    insertMemoryPinDb: vi.fn(async () => {}),
+    deleteMemoryPinDb: vi.fn(async () => {}),
   };
 });
 
@@ -272,5 +277,24 @@ describe('App UI Integration Flow', () => {
     });
 
     expect(container.textContent).toContain('Nhớ mang áo mưa');
+  });
+
+  it('opens Decision Wheel from centerpiece pill and shows seeded options', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const wheelPill = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Hôm nay ăn gì?'),
+    );
+    expect(wheelPill).toBeTruthy();
+
+    await act(async () => {
+      wheelPill!.click();
+    });
+
+    expect(container.textContent).toContain('Vòng quay Hôm nay ăn gì / Đi đâu?');
+    expect(container.textContent).toContain('Lẩu bò / Lẩu Thái nóng');
+    expect(container.textContent).toContain('Bún đậu mắm tôm');
   });
 });

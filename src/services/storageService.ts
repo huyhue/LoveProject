@@ -81,6 +81,16 @@ export function loadAppState(now: Date = new Date()): LoveAppState {
       }
     }
 
+    if (rolled.wheelOptions === undefined || rolled.memoryPins === undefined) {
+      const defaults = createSeedState(now);
+      normalized = {
+        ...normalized,
+        wheelOptions: rolled.wheelOptions ?? defaults.wheelOptions,
+        memoryPins: rolled.memoryPins ?? defaults.memoryPins,
+      };
+      migratedSeed = true;
+    }
+
     if (didRollover || migratedSeed) {
       saveAppState(normalized);
     }
