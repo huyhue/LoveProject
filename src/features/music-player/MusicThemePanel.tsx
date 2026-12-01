@@ -445,6 +445,36 @@ export function MusicThemePanel({ isOpen, onClose }: MusicThemePanelProps) {
               </div>
 
               <div>
+                <p className="mb-2 text-xs font-semibold text-tertiary">Canh góc ảnh nền (giữ rõ mặt)</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'top', label: 'Phần trên' },
+                      { id: 'center', label: 'Chính giữa' },
+                      { id: 'bottom', label: 'Phần dưới' },
+                    ] as const
+                  ).map((pos) => {
+                    const activePos = effectiveTheme.backgroundPosition ?? 'center';
+                    const isSelected = activePos === pos.id;
+                    return (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        onClick={() => updateThemeVisuals({ backgroundPosition: pos.id })}
+                        className={`min-h-[38px] rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+                          isSelected
+                            ? 'border-primary/70 bg-primary/20 text-primary'
+                            : 'border-white/10 bg-black/25 text-on-surface-variant hover:text-tertiary'
+                        }`}
+                      >
+                        {pos.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <p className="mb-2.5 text-xs font-semibold text-tertiary">Hiệu ứng không gian web</p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {(

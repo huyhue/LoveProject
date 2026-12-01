@@ -22,13 +22,19 @@ export function GlassModal({
 }: GlassModalProps) {
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -46,7 +52,8 @@ export function GlassModal({
       <div
         className={`glass-panel animate-fade-in-scale flex max-h-[92dvh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-3xl sm:rounded-modal`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-7">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-white/25 sm:hidden" aria-hidden="true" />
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5 sm:px-7 sm:py-4">
           <div className="min-w-0">
             <h2 className="font-display text-xl font-semibold text-tertiary sm:text-2xl">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-on-surface-variant sm:text-sm">{subtitle}</p>}

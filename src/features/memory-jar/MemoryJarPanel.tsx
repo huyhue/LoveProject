@@ -3,8 +3,10 @@ import {
   BookHeart,
   Expand,
   Heart,
+  Image,
   ImagePlus,
   List,
+  Pencil,
   Plus,
   Shuffle,
   Sparkles,
@@ -42,15 +44,22 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
     state,
     getPartnerName,
     addMemory,
+    updateMemory,
     deleteMemory,
     addLoveJarSlip,
     deleteLoveJarSlip,
+    setCustomBackground,
     showToast,
   } = useLoveApp();
 
   const [tab, setTab] = useState<'memories' | 'love_jar'>('memories');
   const [tagFilter, setTagFilter] = useState<MemoryTag | 'all'>('all');
   const [showMemoryForm, setShowMemoryForm] = useState(false);
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editTag, setEditTag] = useState<MemoryTag>('date');
+  const [editStory, setEditStory] = useState('');
   const [memTitle, setMemTitle] = useState('');
   const [memDate, setMemDate] = useState(() => getLocalDateKey());
   const [memTag, setMemTag] = useState<MemoryTag>('date');
@@ -348,38 +357,137 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                       )}
 
                       <div className="flex flex-1 flex-col justify-between">
-                        <div>
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="tabular-nums rounded-full bg-secondary/15 px-2.5 py-0.5 text-[11px] font-semibold text-secondary">
-                                {formatDisplayDate(mem.date)}
-                              </span>
-                              <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-medium text-primary">
-                                {tagText}
-                              </span>
+                        {editingMemoryId === mem.id ? (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                              <input
+                                type="text"
+                                value={editTitle}
+                                onChange={(e) => setEditTitle(e.target.value)}
+                                className="min-h-[38px] rounded-xl border border-white/15 bg-black/35 px-3 text-sm text-tertiary focus:border-primary focus:outline-none"
+                              />
+                              <input
+                                type="date"
+                                value={editDate}
+                                onChange={(e) => setEditDate(e.target.value)}
+                                className="min-h-[38px] rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary focus:border-primary focus:outline-none"
+                              />
                             </div>
-                            <span className="text-xs text-on-surface-variant">
-                              Từ {getPartnerName(mem.author)}
-                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {MEMORY_TAGS.map((t) => (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => setEditTag(t.id)}
+                                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                                    editTag === t.id
+                                      ? 'bg-primary text-on-primary'
+                                      : 'border border-white/10 bg-white/5 text-on-surface-variant'
+                                  }`}
+                                >
+                                  {t.label}
+                                </button>
+                              ))}
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={editStory}
+                              onChange={(e) => setEditStory(e.target.value)}
+                              className="w-full resize-none rounded-xl border border-white/15 bg-black/35 p-3 text-xs text-tertiary focus:border-primary focus:outline-none"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingMemoryId(null)}
+                                className="rounded-full px-3 py-1.5 text-xs text-on-surface-variant hover:text-tertiary"
+                              >
+                                Hủy
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!editTitle.trim() || !editStory.trim()) {
+                                    showToast('Hãy nhập đủ tiêu đề và câu chuyện nhé.', 'error');
+                                    return;
+                                  }
+                                  updateMemory(mem.id, {
+                                    title: editTitle,
+                                    date: editDate,
+                                    tag: editTag,
+                                    story: editStory,
+                                  });
+                                  setEditingMemoryId(null);
+                                }}
+                                className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
+                              >
+                                Lưu thay đổi
+                              </button>
+                            </div>
                           </div>
-                          <h3 className="font-display text-lg font-semibold text-tertiary">
-                            {mem.title}
-                          </h3>
-                          <p className="mt-1.5 text-sm leading-relaxed text-on-surface/90">
-                            {mem.story}
-                          </p>
-                        </div>
+                        ) : (
+                          <>
+                            <div>
+                              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="tabular-nums rounded-full bg-secondary/15 px-2.5 py-0.5 text-[11px] font-semibold text-secondary">
+                                    {formatDisplayDate(mem.date)}
+                                  </span>
+                                  <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                                    {tagText}
+                                  </span>
+                                </div>
+                                <span className="text-xs text-on-surface-variant">
+                                  Từ {getPartnerName(mem.author)}
+                                </span>
+                              </div>
+                              <h3 className="font-display text-lg font-semibold text-tertiary">
+                                {mem.title}
+                              </h3>
+                              <p className="mt-1.5 text-sm leading-relaxed text-on-surface/90">
+                                {mem.story}
+                              </p>
+                            </div>
 
-                        <div className="mt-3 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => requireWriteAccess(() => deleteMemory(mem.id))}
-                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-error"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Xóa</span>
-                          </button>
-                        </div>
+                            <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+                              {mem.imageBase64 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    requireWriteAccess(() => setCustomBackground(mem.imageBase64!))
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-secondary transition hover:bg-secondary/10"
+                                >
+                                  <Image className="h-3.5 w-3.5" />
+                                  <span>Đặt làm nền</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  requireWriteAccess(() => {
+                                    setEditingMemoryId(mem.id);
+                                    setEditTitle(mem.title);
+                                    setEditDate(mem.date);
+                                    setEditTag(mem.tag);
+                                    setEditStory(mem.story);
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-tertiary"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Sửa</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => requireWriteAccess(() => deleteMemory(mem.id))}
+                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-error"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Xóa</span>
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </div>
                     </article>
                   );

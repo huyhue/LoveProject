@@ -113,6 +113,7 @@ export interface MusicConfig {
 export interface ThemeConfig {
   activeTheme: ThemeId;
   customBackgroundBase64?: string;
+  backgroundPosition?: 'top' | 'center' | 'bottom';
   dimmerOpacity: number;
   blurAmount: number;
   enableParticles: boolean;

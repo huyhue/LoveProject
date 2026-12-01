@@ -21,6 +21,7 @@ vi.mock('../services/supabaseRepository', async () => {
     deleteChecklistItemDb: vi.fn(async () => {}),
     syncCareTemplatesDb: vi.fn(async () => {}),
     insertMemoryDb: vi.fn(async () => {}),
+    updateMemoryDb: vi.fn(async () => {}),
     deleteMemoryDb: vi.fn(async () => {}),
     insertLoveJarSlipDb: vi.fn(async () => {}),
     deleteLoveJarSlipDb: vi.fn(async () => {}),
@@ -70,6 +71,20 @@ describe('App UI Integration Flow', () => {
     expect(container.textContent).toContain('Gia Huy');
     expect(container.textContent).toContain('Thanh Yên');
     expect(container.textContent).toContain('Chế độ xem');
+
+    // Toggle Zen Mode ("Ngắm ảnh") hides secondary cards cleanly and toggles back
+    const zenBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Ngắm ảnh'),
+    );
+    expect(zenBtn).toBeTruthy();
+    await act(async () => {
+      zenBtn!.click();
+    });
+    expect(container.textContent).toContain('Hiện thẻ');
+    await act(async () => {
+      zenBtn!.click();
+    });
+    expect(container.textContent).toContain('Ngắm ảnh');
 
     // Open PasscodeModal from TopBar button
     const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>

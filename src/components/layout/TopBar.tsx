@@ -32,9 +32,26 @@ export function TopBar({
     >
       <div className="glass-card flex items-center justify-between gap-2 rounded-full px-3 py-2 sm:px-5 sm:py-2.5">
         {/* Brand */}
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary shadow-[0_0_18px_rgba(244,162,158,0.3)]">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary shadow-[0_0_18px_rgba(244,162,158,0.3)]">
             <Heart className="h-4 w-4 fill-primary/80 text-primary" />
+            <span
+              aria-hidden="true"
+              title={
+                syncStatus === 'synced'
+                  ? 'Đã đồng bộ Supabase'
+                  : syncStatus === 'syncing'
+                    ? 'Đang đồng bộ'
+                    : 'Ngoại tuyến'
+              }
+              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-[#24151b] lg:hidden ${
+                syncStatus === 'synced'
+                  ? 'bg-mint-soft'
+                  : syncStatus === 'syncing'
+                    ? 'animate-pulse bg-secondary'
+                    : 'bg-white/40'
+              }`}
+            />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 truncate font-display text-sm font-semibold text-tertiary sm:text-base">
@@ -44,7 +61,7 @@ export function TopBar({
                 {partnerAName} &amp; {partnerBName}
               </span>
             </div>
-            <p className="truncate text-[11px] text-on-surface-variant sm:hidden">
+            <p className="truncate text-[10px] text-on-surface-variant sm:hidden">
               {partnerAName} &amp; {partnerBName}
             </p>
           </div>
@@ -104,7 +121,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={() => onSwitchPersona('gia_huy')}
-                  className={`min-h-[34px] rounded-full px-2.5 py-1 text-xs font-medium transition sm:px-3 ${
+                  className={`min-h-[32px] rounded-full px-2 py-1 text-[11px] font-medium transition sm:min-h-[34px] sm:px-3 sm:text-xs ${
                     activePersona === 'gia_huy'
                       ? 'bg-primary text-on-primary shadow-sm'
                       : 'text-on-surface-variant hover:text-tertiary'
@@ -115,7 +132,7 @@ export function TopBar({
                 <button
                   type="button"
                   onClick={() => onSwitchPersona('thanh_yen')}
-                  className={`min-h-[34px] rounded-full px-2.5 py-1 text-xs font-medium transition sm:px-3 ${
+                  className={`min-h-[32px] rounded-full px-2 py-1 text-[11px] font-medium transition sm:min-h-[34px] sm:px-3 sm:text-xs ${
                     activePersona === 'thanh_yen'
                       ? 'bg-secondary text-on-secondary shadow-sm'
                       : 'text-on-surface-variant hover:text-tertiary'
@@ -128,7 +145,7 @@ export function TopBar({
                 type="button"
                 onClick={onLock}
                 title="Khóa lại chế độ chỉ xem"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-tertiary transition hover:bg-white/20 active:scale-95"
+                className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/10 text-xs font-medium text-tertiary transition hover:bg-white/20 active:scale-95 sm:h-10 sm:w-auto sm:px-3"
               >
                 <Lock className="h-3.5 w-3.5 text-primary" />
                 <span className="hidden sm:inline">Khóa lại</span>

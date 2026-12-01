@@ -509,6 +509,26 @@ export async function deleteMemoryDb(
   if (error) throw new Error(error.message);
 }
 
+export async function updateMemoryDb(
+  spaceId: string,
+  passcodeHash: string,
+  memoryId: string,
+  patch: { title: string; date: string; story: string; tag: MemoryItem['tag'] },
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('memories')
+    .update({
+      title: patch.title,
+      date: patch.date,
+      story: patch.story,
+      tag: patch.tag,
+    })
+    .eq('space_id', spaceId)
+    .eq('id', memoryId);
+  if (error) throw new Error(error.message);
+}
+
 export async function insertLoveJarSlipDb(
   spaceId: string,
   passcodeHash: string,

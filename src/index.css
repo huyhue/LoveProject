@@ -153,3 +153,19 @@ input[type='range'].warm-slider::-moz-range-thumb {
   border: 2px solid #fff8f2;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
+
+.particle-gpu {
+  will-change: transform, opacity;
+}
+
+.hero-text-shadow {
+  text-shadow: 0 2px 18px rgba(15, 6, 10, 0.72), 0 1px 4px rgba(15, 6, 10, 0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .particle-gpu,
+  .animate-float-slow {
+    animation: none !important;
+    transition: none !important;
+  }
+}

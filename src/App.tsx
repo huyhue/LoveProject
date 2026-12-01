@@ -24,6 +24,7 @@ function LoveSpaceShell() {
     effectiveTheme,
     activeTrack,
     youtubePlayer,
+    nextTrack,
     toast,
     dismissToast,
     getPartnerName,
@@ -54,9 +55,11 @@ function LoveSpaceShell() {
           startDate={state.profile.startDate}
           customMilestones={state.customMilestones}
           todayNotes={todayNotes}
+          reminders={state.reminders}
           now={now}
           getPartnerName={getPartnerName}
           onOpenDailyCare={() => setActivePanel('daily_care')}
+          onOpenReminders={() => setActivePanel('reminders')}
         />
       </main>
 
@@ -66,6 +69,7 @@ function LoveSpaceShell() {
         trackTitle={activeTrack?.title ?? 'Hơn Cả Yêu – Đức Phúc'}
         isYouTubePlaying={youtubePlayer.isPlaying}
         onToggleYouTubePlay={youtubePlayer.togglePlay}
+        onNextTrack={nextTrack}
       />
 
       <DailyCarePanel

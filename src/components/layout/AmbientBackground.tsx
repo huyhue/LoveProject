@@ -21,8 +21,8 @@ const SNOWFLAKES = Array.from({ length: 34 }, (_, idx) => ({
   size: 4 + (idx % 4) * 2.2,
   duration: `${8 + (idx % 7) * 1.6}s`,
   delay: `${-((idx * 1.7) % 14)}s`,
-  blur: idx % 3 === 0 ? '1px' : '0px',
-  opacity: 0.45 + (idx % 4) * 0.14,
+  opacity: 0.42 + (idx % 4) * 0.14,
+  hideMobile: idx >= 18,
 }));
 
 const PETALS = Array.from({ length: 20 }, (_, idx) => ({
@@ -32,6 +32,7 @@ const PETALS = Array.from({ length: 20 }, (_, idx) => ({
   duration: `${9 + (idx % 6) * 1.8}s`,
   delay: `${-((idx * 2.1) % 15)}s`,
   rose: idx % 2 === 0,
+  hideMobile: idx >= 12,
 }));
 
 const RAIN_STARS = Array.from({ length: 16 }, (_, idx) => ({
@@ -53,12 +54,20 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
       ? theme.customBackgroundBase64
       : curated.imageUrl;
 
+  const positionClass =
+    theme.backgroundPosition === 'top'
+      ? 'bg-top'
+      : theme.backgroundPosition === 'bottom'
+        ? 'bg-bottom'
+        : 'bg-center';
+  const effectiveDimmer =
+    theme.activeTheme === 'custom' ? Math.max(0.28, theme.dimmerOpacity) : theme.dimmerOpacity;
   const activeEffect = resolveAmbientEffect(theme);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-background" aria-hidden="true">
       <div
-        className="absolute inset-0 scale-105 bg-cover bg-center transition-all duration-700"
+        className={`absolute inset-0 scale-105 bg-cover ${positionClass} transition-all duration-700`}
         style={{
           backgroundImage: `url(${bgUrl})`,
           filter: `blur(${theme.blurAmount}px) saturate(1.1)`,
@@ -69,7 +78,7 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
       <div className={`absolute inset-0 bg-gradient-to-b ${curated.accentHint}`} />
       <div
         className="absolute inset-0 bg-[#150b0f] transition-opacity duration-300"
-        style={{ opacity: theme.dimmerOpacity }}
+        style={{ opacity: effectiveDimmer }}
       />
 
       {/* Effect 1: Snowfall */}
@@ -78,14 +87,16 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
           {SNOWFLAKES.map((flake, idx) => (
             <span
               key={idx}
-              className="absolute -top-4 rounded-full bg-white"
+              className={`particle-gpu absolute -top-4 rounded-full ${
+                flake.hideMobile ? 'hidden sm:block' : ''
+              }`}
               style={{
                 left: flake.left,
                 width: `${flake.size}px`,
                 height: `${flake.size}px`,
                 opacity: flake.opacity,
-                filter: `blur(${flake.blur})`,
-                boxShadow: '0 0 8px rgba(255, 248, 242, 0.7)',
+                background:
+                  'radial-gradient(circle, rgba(255,255,255,0.95) 0%, rgba(255,248,242,0.2) 70%, rgba(255,248,242,0) 100%)',
                 animation: `snowFall ${flake.duration} linear infinite`,
                 animationDelay: flake.delay,
               }}
@@ -100,7 +111,9 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
           {PETALS.map((petal, idx) => (
             <span
               key={idx}
-              className="absolute -top-6 rounded-[60%_40%_70%_30%/50%_60%_40%_50%]"
+              className={`particle-gpu absolute -top-6 rounded-[60%_40%_70%_30%/50%_60%_40%_50%] ${
+                petal.hideMobile ? 'hidden sm:block' : ''
+              }`}
               style={{
                 left: petal.left,
                 width: `${petal.width}px`,
@@ -108,7 +121,6 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
                 background: petal.rose
                   ? 'linear-gradient(135deg, rgba(255,196,194,0.9), rgba(244,162,158,0.6))'
                   : 'linear-gradient(135deg, rgba(255,232,226,0.9), rgba(246,194,139,0.55))',
-                boxShadow: '0 2px 8px rgba(244, 162, 158, 0.35)',
                 animation: `petalFall ${petal.duration} ease-in-out infinite`,
                 animationDelay: petal.delay,
               }}
@@ -123,7 +135,7 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
           {FIREFLIES.map((p, idx) => (
             <span
               key={idx}
-              className="animate-float-slow absolute rounded-full"
+              className="particle-gpu animate-float-slow absolute rounded-full"
               style={{
                 left: p.left,
                 top: p.top,
@@ -134,9 +146,6 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
                 background: p.warm
                   ? 'radial-gradient(circle, rgba(246,194,139,0.95) 0%, rgba(246,194,139,0) 75%)'
                   : 'radial-gradient(circle, rgba(244,162,158,0.9) 0%, rgba(244,162,158,0) 75%)',
-                boxShadow: p.warm
-                  ? '0 0 12px rgba(246, 194, 139, 0.55)'
-                  : '0 0 12px rgba(244, 162, 158, 0.45)',
               }}
             />
           ))}
@@ -149,12 +158,11 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
           {RAIN_STARS.map((star, idx) => (
             <span
               key={idx}
-              className="absolute -top-10 w-[1.5px] rounded-full"
+              className="particle-gpu absolute -top-10 w-[1.5px] rounded-full"
               style={{
                 left: star.left,
                 height: `${star.length}px`,
                 background: 'linear-gradient(to bottom, rgba(255,248,242,0), rgba(246,194,139,0.85))',
-                boxShadow: '0 0 8px rgba(246, 194, 139, 0.4)',
                 animation: `starDrift ${star.duration} linear infinite`,
                 animationDelay: star.delay,
               }}

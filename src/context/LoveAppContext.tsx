@@ -41,6 +41,7 @@ import {
   togglePinDailyNoteDb,
   updateChecklistCompletedByDb,
   updateCoupleSpaceDb,
+  updateMemoryDb,
   updateReminderDb,
 } from '../services/supabaseRepository';
 import {
@@ -98,6 +99,10 @@ interface LoveAppContextValue {
     tag: MemoryTag;
     imageBase64?: string;
   }) => void;
+  updateMemory: (
+    id: string,
+    patch: { title: string; date: string; story: string; tag: MemoryTag },
+  ) => void;
   deleteMemory: (id: string) => void;
   addLoveJarSlip: (category: LoveJarCategory, content: string) => void;
   deleteLoveJarSlip: (id: string) => void;
@@ -129,7 +134,12 @@ interface LoveAppContextValue {
   selectTheme: (themeId: ThemeId) => void;
   setCustomBackground: (imageBase64: string) => void;
   updateThemeVisuals: (
-    patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles' | 'particleEffect'>>,
+    patch: Partial<
+      Pick<
+        ThemeConfig,
+        'dimmerOpacity' | 'blurAmount' | 'enableParticles' | 'particleEffect' | 'backgroundPosition'
+      >
+    >,
   ) => void;
 
   // Settings & Backup
@@ -572,6 +582,29 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       );
 
       runRemoteMutation((sid, hash) => deleteMemoryDb(sid, hash, id));
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const updateMemory = useCallback(
+    (id: string, patch: { title: string; date: string; story: string; tag: MemoryTag }) => {
+      const cleaned = {
+        title: patch.title.trim(),
+        date: patch.date,
+        story: patch.story.trim(),
+        tag: patch.tag,
+      };
+      if (!cleaned.title || !cleaned.story) return;
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          memories: prev.memories.map((m) => (m.id === id ? { ...m, ...cleaned } : m)),
+        }),
+        'Đã cập nhật khoảnh khắc!',
+      );
+
+      runRemoteMutation((sid, hash) => updateMemoryDb(sid, hash, id, cleaned));
     },
     [persistLocalUpdate, runRemoteMutation],
   );
@@ -1165,6 +1198,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         deleteAdHocTask,
         updateCareTemplates,
         addMemory,
+        updateMemory,
         deleteMemory,
         addLoveJarSlip,
         deleteLoveJarSlip,

@@ -1,4 +1,14 @@
-import { AlarmClock, BookHeart, HeartHandshake, Music2, Palette, Pause, Play, Sparkles } from 'lucide-react';
+import {
+  AlarmClock,
+  BookHeart,
+  HeartHandshake,
+  Music2,
+  Palette,
+  Pause,
+  Play,
+  SkipForward,
+  Sparkles,
+} from 'lucide-react';
 import { ActivePanel } from '../../types/app';
 
 export interface FloatingDockProps {
@@ -7,13 +17,29 @@ export interface FloatingDockProps {
   readonly trackTitle: string;
   readonly isYouTubePlaying: boolean;
   readonly onToggleYouTubePlay: () => void;
+  readonly onNextTrack?: () => void;
 }
 
-const NAV_ITEMS: { id: Exclude<ActivePanel, 'none' | 'settings'>; label: string; shortLabel: string; icon: typeof HeartHandshake }[] = [
-  { id: 'daily_care', label: 'Lời nhắn & Checklist', shortLabel: 'Lời nhắn', icon: HeartHandshake },
-  { id: 'reminders', label: 'Nhắc nhở', shortLabel: 'Nhắc nhở', icon: AlarmClock },
-  { id: 'music_theme', label: 'Âm nhạc', shortLabel: 'Âm nhạc', icon: Music2 },
-  { id: 'memory_jar', label: 'Kỷ niệm & Love Jar', shortLabel: 'Love Jar', icon: BookHeart },
+const DESKTOP_NAV_ITEMS: {
+  id: Exclude<ActivePanel, 'none' | 'settings'>;
+  label: string;
+  icon: typeof HeartHandshake;
+}[] = [
+  { id: 'daily_care', label: 'Lời nhắn & Checklist', icon: HeartHandshake },
+  { id: 'reminders', label: 'Nhắc nhở', icon: AlarmClock },
+  { id: 'music_theme', label: 'Âm nhạc', icon: Music2 },
+  { id: 'memory_jar', label: 'Kỷ niệm & Love Jar', icon: BookHeart },
+];
+
+const MOBILE_NAV_ITEMS: {
+  id: Exclude<ActivePanel, 'none' | 'settings'>;
+  shortLabel: string;
+  icon: typeof HeartHandshake;
+}[] = [
+  { id: 'daily_care', shortLabel: 'Lời nhắn', icon: HeartHandshake },
+  { id: 'reminders', shortLabel: 'Nhắc nhở', icon: AlarmClock },
+  { id: 'music_theme', shortLabel: 'Nhạc & Nền', icon: Music2 },
+  { id: 'memory_jar', shortLabel: 'Love Jar', icon: BookHeart },
 ];
 
 export function FloatingDock({
@@ -22,11 +48,12 @@ export function FloatingDock({
   trackTitle,
   isYouTubePlaying,
   onToggleYouTubePlay,
+  onNextTrack,
 }: FloatingDockProps) {
   return (
     <div
-      className="relative z-20 mx-auto w-full max-w-5xl px-4 pb-4 sm:px-6 sm:pb-6"
-      style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+      className="relative z-20 mx-auto w-full max-w-5xl px-3 pb-3 sm:px-6 sm:pb-6"
+      style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
     >
       {/* Desktop Floating Pill Dock */}
       <div className="hidden justify-center md:flex">
@@ -35,7 +62,7 @@ export function FloatingDock({
           className="glass-panel flex items-center gap-2 rounded-full px-4 py-2"
         >
           {/* Mini-player */}
-          <div className="flex items-center gap-2.5 pr-2">
+          <div className="flex items-center gap-2 pr-2">
             <button
               type="button"
               onClick={onToggleYouTubePlay}
@@ -44,20 +71,31 @@ export function FloatingDock({
             >
               {isYouTubePlaying ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
             </button>
-            <div className="max-w-[175px]">
+            <div className="max-w-[165px]">
               <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-secondary">
                 <Sparkles className="h-2.5 w-2.5" />
                 <span>{isYouTubePlaying ? 'Đang phát' : 'Sẵn sàng'}</span>
               </div>
               <p className="truncate text-xs font-medium text-tertiary">{trackTitle}</p>
             </div>
+            {onNextTrack && (
+              <button
+                type="button"
+                onClick={onNextTrack}
+                aria-label="Chuyển bài tiếp theo"
+                title="Bài tiếp theo"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition hover:bg-white/10 hover:text-tertiary active:scale-95"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="h-7 w-px bg-white/15" />
 
           {/* Navigation Triggers */}
           <div className="flex items-center gap-1">
-            {NAV_ITEMS.map((item) => {
+            {DESKTOP_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activePanel === item.id;
               return (
@@ -88,35 +126,50 @@ export function FloatingDock({
         </nav>
       </div>
 
-      {/* Mobile Mini-Player + Bottom Bar */}
-      <div className="flex flex-col gap-2.5 md:hidden">
-        <div className="glass-card flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-primary">
-              <Music2 className="h-4 w-4" />
-            </div>
+      {/* Mobile Slim Mini-Player + 4-column Bottom Bar */}
+      <div className="flex flex-col gap-2 md:hidden">
+        <div className="glass-card flex items-center justify-between gap-2.5 rounded-full px-2.5 py-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleYouTubePlay}
+              aria-label={isYouTubePlaying ? 'Tạm dừng' : 'Phát nhạc'}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow"
+            >
+              {isYouTubePlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
+            </button>
             <div className="min-w-0">
               <p className="truncate text-xs font-medium text-tertiary">{trackTitle}</p>
-              <p className="text-[11px] text-on-surface-variant">
-                {isYouTubePlaying ? 'Đang phát từ YouTube' : 'Bấm Play để nghe nhạc'}
-              </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onToggleYouTubePlay}
-            aria-label={isYouTubePlaying ? 'Tạm dừng' : 'Phát nhạc'}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow"
-          >
-            {isYouTubePlaying ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
-          </button>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {onNextTrack && (
+              <button
+                type="button"
+                onClick={onNextTrack}
+                aria-label="Bài tiếp theo"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-on-surface-variant hover:bg-white/10"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSelectPanel('music_theme')}
+              aria-label="Mở trình phát & không gian"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-secondary hover:bg-white/10"
+            >
+              <Palette className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         <nav
           aria-label="Điều hướng di động"
-          className="glass-panel grid grid-cols-5 gap-1 rounded-2xl p-1.5"
+          className="glass-panel grid grid-cols-4 gap-1 rounded-2xl p-1"
         >
-          {NAV_ITEMS.map((item) => {
+          {MOBILE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activePanel === item.id;
             return (
@@ -124,7 +177,7 @@ export function FloatingDock({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectPanel(item.id)}
-                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition ${
+                className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[11px] font-medium transition ${
                   isActive ? 'bg-primary/25 text-primary' : 'text-on-surface-variant hover:text-tertiary'
                 }`}
               >
@@ -133,14 +186,6 @@ export function FloatingDock({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => onSelectPanel('music_theme')}
-            className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium text-on-surface-variant transition hover:text-tertiary"
-          >
-            <Palette className="h-4 w-4" />
-            <span>Không gian</span>
-          </button>
         </nav>
       </div>
     </div>
