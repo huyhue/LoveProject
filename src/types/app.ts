@@ -10,7 +10,15 @@ export type LoveJarCategory = 'reason' | 'soothe' | 'promise';
 
 export type MemoryTag = 'date' | 'milestone' | 'daily' | 'surprise';
 
-export type ActivePanel = 'none' | 'daily_care' | 'reminders' | 'wheel' | 'music_theme' | 'memory_jar' | 'settings';
+export type ActivePanel =
+  | 'none'
+  | 'daily_care'
+  | 'reminders'
+  | 'wheel'
+  | 'music_watch'
+  | 'space_album'
+  | 'memory_jar'
+  | 'settings';
 
 export type WheelCategory = 'food' | 'place' | 'home';
 
@@ -104,6 +112,10 @@ export interface MemoryItem {
   tag: MemoryTag;
   author: PersonaId;
   imageBase64?: string;
+  extraImageBase64?: string;
+  placeName?: string;
+  lat?: number;
+  lng?: number;
   createdAt: string;
 }
 
@@ -123,11 +135,23 @@ export interface YouTubeTrack {
   isPreset?: boolean;
 }
 
+export interface WatchPartyState {
+  videoId: string;
+  title: string;
+  url: string;
+  isPlaying: boolean;
+  baseTimeSeconds: number;
+  updatedAtMs: number;
+  updatedBy: PersonaId;
+  clientSessionId: string;
+}
+
 export interface MusicConfig {
   activeTrackId: string;
   customTracks: YouTubeTrack[];
   youtubeVolume: number;
   isLooping: boolean;
+  watchParty?: WatchPartyState;
   ambientVolumes?: {
     rain: number;
     ocean: number;
@@ -145,6 +169,23 @@ export interface ThemeConfig {
   particleEffect?: AmbientEffectType;
 }
 
+export type AlbumMediaType = 'image' | 'video';
+
+export interface AlbumMediaItem {
+  id: string;
+  albumName: string;
+  mediaType: AlbumMediaType;
+  storagePath: string;
+  publicUrl: string;
+  thumbnailPath?: string;
+  thumbnailUrl?: string;
+  caption?: string;
+  durationSeconds?: number;
+  sizeBytes?: number;
+  author: PersonaId;
+  createdAt: string;
+}
+
 export interface LoveAppState {
   schemaVersion: 1;
   profile: CoupleProfile;
@@ -156,6 +197,7 @@ export interface LoveAppState {
   reminders?: LoveReminder[];
   wheelOptions?: WheelOption[];
   memoryPins?: MemoryPin[];
+  albumMedia?: AlbumMediaItem[];
   music: MusicConfig;
   theme: ThemeConfig;
 }

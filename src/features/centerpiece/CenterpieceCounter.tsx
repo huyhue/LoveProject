@@ -3,6 +3,8 @@ import {
   AlarmClock,
   CalendarHeart,
   Cake,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Dices,
   Eye,
@@ -10,6 +12,7 @@ import {
   Flag,
   Pin,
   Sparkles,
+  Tv,
 } from 'lucide-react';
 import {
   calculateDaysTogether,
@@ -20,18 +23,26 @@ import {
   getUpcomingMilestones,
 } from '../../services/dateCalculator';
 import { describeReminderSchedule, getCurrentTimeHHmm } from '../../services/reminderService';
-import { CustomMilestone, DailyLoveNote, LoveReminder, PersonaId } from '../../types/app';
+import {
+  CustomMilestone,
+  DailyLoveNote,
+  LoveReminder,
+  PersonaId,
+  WatchPartyState,
+} from '../../types/app';
 
 export interface CenterpieceCounterProps {
   readonly startDate: string;
   readonly customMilestones: CustomMilestone[];
   readonly todayNotes: DailyLoveNote[];
   readonly reminders?: LoveReminder[];
+  readonly watchParty?: WatchPartyState;
   readonly now: Date;
   readonly getPartnerName: (id: PersonaId) => string;
   readonly onOpenDailyCare: () => void;
   readonly onOpenReminders?: () => void;
   readonly onOpenWheel?: () => void;
+  readonly onOpenWatchParty?: () => void;
 }
 
 export function CenterpieceCounter({
@@ -39,13 +50,16 @@ export function CenterpieceCounter({
   customMilestones,
   todayNotes,
   reminders = [],
+  watchParty,
   now,
   getPartnerName,
   onOpenDailyCare,
   onOpenReminders,
   onOpenWheel,
+  onOpenWatchParty,
 }: CenterpieceCounterProps) {
   const [zenMode, setZenMode] = useState(false);
+  const [showAllMilestones, setShowAllMilestones] = useState(false);
 
   const daysTogether = calculateDaysTogether(startDate, now);
   const breakdown = calculateDurationBreakdown(startDate, now);
@@ -144,9 +158,22 @@ export function CenterpieceCounter({
             </div>
           </button>
 
-          {/* Quick Action Pills: Upcoming Reminder + "Hôm nay ăn gì?" Wheel */}
-          {(nextReminder || onOpenWheel) && (
+          {/* Quick Action Pills: Upcoming Reminder + "Hôm nay ăn gì?" Wheel + Live Watch Party */}
+          {(nextReminder || onOpenWheel || (watchParty && onOpenWatchParty)) && (
             <div className="mt-3 flex max-w-full flex-wrap items-center justify-center gap-2">
+              {watchParty && onOpenWatchParty && (
+                <button
+                  type="button"
+                  onClick={onOpenWatchParty}
+                  className="glass-pill inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-medium text-emerald-100 transition hover:bg-emerald-500/25 active:scale-95"
+                >
+                  <Tv className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                  <span className="truncate">
+                    {getPartnerName(watchParty.updatedBy)} đang mở xem phim · Xem cùng
+                  </span>
+                </button>
+              )}
+
               {nextReminder && onOpenReminders && (
                 <button
                   type="button"
@@ -176,29 +203,71 @@ export function CenterpieceCounter({
             </div>
           )}
 
-          {/* Upcoming Milestones */}
+          {/* Compact Upcoming Milestones (1 nearest pill by default, expandable) */}
           {upcoming.length > 0 && (
-            <div className="mt-4 grid w-full max-w-3xl grid-cols-1 gap-2 sm:mt-5 sm:grid-cols-3 sm:gap-2.5">
-              {upcoming.map((ms) => (
-                <div
-                  key={ms.id}
-                  className="glass-card flex items-center gap-3 rounded-2xl px-4 py-2.5 text-left sm:py-3"
-                >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary/15 text-secondary">
-                    {ms.type === 'custom' ? (
-                      <Cake className="h-4 w-4" />
-                    ) : (
-                      <Flag className="h-4 w-4" />
-                    )}
+            <div className="mt-3.5 w-full max-w-3xl sm:mt-4">
+              {showAllMilestones ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2.5">
+                    {upcoming.map((ms) => (
+                      <div
+                        key={ms.id}
+                        className="glass-card flex items-center gap-3 rounded-2xl px-4 py-2.5 text-left sm:py-3"
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary/15 text-secondary">
+                          {ms.type === 'custom' ? (
+                            <Cake className="h-4 w-4" />
+                          ) : (
+                            <Flag className="h-4 w-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium text-on-surface-variant">
+                            {ms.daysRemaining === 0 ? 'Hôm nay!' : `Còn ${ms.daysRemaining} ngày`}
+                          </p>
+                          <p className="text-xs font-semibold leading-snug text-tertiary">{ms.title}</p>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-medium text-on-surface-variant">
-                      {ms.daysRemaining === 0 ? 'Hôm nay!' : `Còn ${ms.daysRemaining} ngày`}
-                    </p>
-                    <p className="text-xs font-semibold leading-snug text-tertiary">{ms.title}</p>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMilestones(false)}
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] text-on-surface-variant hover:text-tertiary"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span>Thu gọn mốc kỷ niệm</span>
+                  </button>
                 </div>
-              ))}
+              ) : (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => upcoming.length > 1 && setShowAllMilestones(true)}
+                    className="glass-pill inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-tertiary transition hover:border-secondary/45"
+                  >
+                    {upcoming[0].type === 'custom' ? (
+                      <Cake className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                    ) : (
+                      <Flag className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                    )}
+                    <span className="truncate">
+                      <strong className="font-medium text-secondary">
+                        {upcoming[0].daysRemaining === 0
+                          ? 'Hôm nay!'
+                          : `Còn ${upcoming[0].daysRemaining} ngày`}
+                      </strong>{' '}
+                      · {upcoming[0].title}
+                    </span>
+                    {upcoming.length > 1 && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-on-surface-variant">
+                        +{upcoming.length - 1}
+                        <ChevronDown className="h-2.5 w-2.5" />
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </>

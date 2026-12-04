@@ -1,4 +1,4 @@
-import { CloudOff, Eye, Gem, Heart, Lock, LockOpen, RefreshCw, Settings } from 'lucide-react';
+import { CloudOff, Eye, Heart, Lock, LockOpen, RefreshCw, Settings } from 'lucide-react';
 import { SyncStatus } from '../../context/LoveAppContext';
 import { PersonaId } from '../../types/app';
 
@@ -81,8 +81,8 @@ export function TopBar({
           >
             {syncStatus === 'synced' ? (
               <>
-                <Gem className="h-3.5 w-3.5 text-secondary" />
-                <span className="text-secondary">400 triệu cưới</span>
+                <span className="h-2 w-2 rounded-full bg-mint-soft" aria-hidden="true" />
+                <span className="text-tertiary">Đã đồng bộ</span>
               </>
             ) : syncStatus === 'syncing' ? (
               <>

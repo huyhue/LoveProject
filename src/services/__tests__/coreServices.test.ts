@@ -19,7 +19,21 @@ import {
   resolveInitialTargetDate,
 } from '../reminderService';
 import { buildGoogleMapsDirectionsUrl, formatCoordinates } from '../mapService';
+import {
+  buildAlbumDownloadFilename,
+  buildCloudinaryVideoThumbUrl,
+  formatFileSizeMb,
+  formatMediaDuration,
+  MAX_ALBUM_VIDEO_BYTES,
+  validateAlbumFile,
+} from '../albumMediaService';
 import { computeWheelTargetRotation, describeWheelSliceArc } from '../wheelService';
+import {
+  computeExpectedWatchPosition,
+  extractYouTubeTimestampSeconds,
+  formatWatchTimestamp,
+  shouldSeekToTarget,
+} from '../watchPartyService';
 import {
   calculateDaysTogether,
   calculateDurationBreakdown,
@@ -268,5 +282,78 @@ describe('storageService & cryptoService', () => {
       'https://www.google.com/maps/search/?api=1&query=11.832200,108.532400',
     );
     expect(formatCoordinates(10.776912, 106.700945)).toBe('10.7769, 106.7009');
+  });
+
+  it('validates album image/video files and formats duration and file sizes cleanly', () => {
+    expect(
+      validateAlbumFile({ name: 'beach.jpg', type: 'image/jpeg', size: 512_000 }),
+    ).toEqual({ ok: true, mediaType: 'image', ext: 'jpg' });
+
+    expect(
+      validateAlbumFile({ name: 'clip.mp4', type: 'video/mp4', size: 12 * 1024 * 1024 }),
+    ).toEqual({ ok: true, mediaType: 'video', ext: 'mp4' });
+
+    const tooLargeVideo = validateAlbumFile({
+      name: 'long-vlog.mov',
+      type: 'video/quicktime',
+      size: MAX_ALBUM_VIDEO_BYTES + 1,
+    });
+    expect(tooLargeVideo.ok).toBe(false);
+
+    const unsupported = validateAlbumFile({
+      name: 'doc.pdf',
+      type: 'application/pdf',
+      size: 1024,
+    });
+    expect(unsupported.ok).toBe(false);
+
+    expect(formatMediaDuration(75)).toBe('1:15');
+    expect(formatMediaDuration(0)).toBe('');
+    expect(formatFileSizeMb(512 * 1024)).toBe('512 KB');
+    expect(formatFileSizeMb(2.5 * 1024 * 1024)).toBe('2.5 MB');
+
+    expect(
+      buildAlbumDownloadFilename({
+        id: 'alb-1234',
+        albumName: 'Đà Lạt 2026',
+        mediaType: 'video',
+        storagePath: 'love-space/space/videos/123456',
+        publicUrl: 'https://res.cloudinary.com/eorsidad/video/upload/v1/love-space/space/videos/123456.mp4',
+        createdAt: '2026-12-04T15:00:00Z',
+      }),
+    ).toBe('da-lat-2026-2026-12-04-1234.mp4');
+
+    expect(
+      buildCloudinaryVideoThumbUrl(
+        'https://res.cloudinary.com/eorsidad/video/upload/v123/love-space/sp/videos/clip.mp4',
+      ),
+    ).toBe(
+      'https://res.cloudinary.com/eorsidad/video/upload/so_0,w_640,q_auto,f_jpg/v123/love-space/sp/videos/clip.jpg',
+    );
+  });
+
+  it('computes synchronized watch-party playback timestamps, drift thresholds, and URL start times', () => {
+    const baseTimeMs = 1_700_000_000_000;
+    expect(
+      computeExpectedWatchPosition(
+        { isPlaying: true, baseTimeSeconds: 120, updatedAtMs: baseTimeMs },
+        baseTimeMs + 15_500,
+      ),
+    ).toBeCloseTo(135.5, 2);
+
+    expect(
+      computeExpectedWatchPosition(
+        { isPlaying: false, baseTimeSeconds: 120, updatedAtMs: baseTimeMs },
+        baseTimeMs + 15_500,
+      ),
+    ).toBe(120);
+
+    expect(shouldSeekToTarget(100, 101.2)).toBe(false);
+    expect(shouldSeekToTarget(100, 103.0)).toBe(true);
+
+    expect(formatWatchTimestamp(95)).toBe('1:35');
+    expect(formatWatchTimestamp(3665)).toBe('1:01:05');
+    expect(extractYouTubeTimestampSeconds('https://www.youtube.com/watch?v=abc12345678&t=90')).toBe(90);
+    expect(extractYouTubeTimestampSeconds('https://youtu.be/abc12345678?t=1h2m5s')).toBe(3725);
   });
 });

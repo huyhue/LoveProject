@@ -1,4 +1,6 @@
 import {
+  AlbumMediaItem,
+  AlbumMediaType,
   CareTemplateItem,
   CustomMilestone,
   DailyChecklistItem,
@@ -13,6 +15,7 @@ import {
   MusicConfig,
   PersonaId,
   ThemeConfig,
+  WatchPartyState,
   WheelCategory,
   WheelOption,
 } from '../types/app';
@@ -81,6 +84,10 @@ interface MemoryRow {
   tag: MemoryItem['tag'];
   author: PersonaId;
   image_data: string | null;
+  extra_image_data?: string | null;
+  place_name?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   created_at: string;
 }
 
@@ -128,6 +135,21 @@ interface MemoryPinRow {
   created_at: string;
 }
 
+interface AlbumMediaRow {
+  id: string;
+  album_name: string;
+  media_type: AlbumMediaType;
+  storage_path: string;
+  public_url: string;
+  thumbnail_path: string | null;
+  thumbnail_url: string | null;
+  caption: string | null;
+  duration_seconds: number | null;
+  size_bytes: number | null;
+  author: PersonaId;
+  created_at: string;
+}
+
 export interface RemoteSpaceSnapshot {
   spaceId: string;
   appState: LoveAppState;
@@ -165,6 +187,7 @@ export async function fetchLoveSpaceFromSupabase(
     remindersRes,
     wheelRes,
     pinsRes,
+    albumRes,
   ] = await Promise.all([
     client
       .from('custom_milestones')
@@ -189,7 +212,9 @@ export async function fetchLoveSpaceFromSupabase(
       .order('created_at', { ascending: false }),
     client
       .from('memories')
-      .select('id, title, date, story, tag, author, image_data, created_at')
+      .select(
+        'id, title, date, story, tag, author, image_data, extra_image_data, place_name, lat, lng, created_at',
+      )
       .eq('space_id', space.id)
       .order('date', { ascending: false }),
     client
@@ -214,9 +239,28 @@ export async function fetchLoveSpaceFromSupabase(
       .select('id, title, place_name, visit_date, note, lat, lng, photos, author, created_at')
       .eq('space_id', space.id)
       .order('visit_date', { ascending: false }),
+    client
+      .from('album_media')
+      .select(
+        'id, album_name, media_type, storage_path, public_url, thumbnail_path, thumbnail_url, caption, duration_seconds, size_bytes, author, created_at',
+      )
+      .eq('space_id', space.id)
+      .order('created_at', { ascending: false }),
   ]);
 
   const fallback = createSeedState();
+  const localCached = loadAppState();
+  const localMemoryMap = new Map(localCached.memories.map((m) => [m.id, m]));
+
+  let resolvedMemoryRows: MemoryRow[] = (memoriesRes.data ?? []) as MemoryRow[];
+  if (memoriesRes.error && memoriesRes.error.message.includes('column')) {
+    const baseMemRes = await client
+      .from('memories')
+      .select('id, title, date, story, tag, author, image_data, created_at')
+      .eq('space_id', space.id)
+      .order('date', { ascending: false });
+    resolvedMemoryRows = (baseMemRes.data ?? []) as MemoryRow[];
+  }
 
   const dailyLogs: Record<string, DailyRecord> = {};
   const ensureLog = (dateKey: string): DailyRecord => {
@@ -275,16 +319,24 @@ export async function fetchLoveSpaceFromSupabase(
       enabled: t.enabled,
     })),
     dailyLogs,
-    memories: ((memoriesRes.data ?? []) as MemoryRow[]).map((m) => ({
-      id: m.id,
-      title: m.title,
-      date: m.date,
-      story: m.story,
-      tag: m.tag,
-      author: m.author,
-      imageBase64: m.image_data ?? undefined,
-      createdAt: m.created_at,
-    })),
+    memories: resolvedMemoryRows.map((m) => {
+      const localMem = localMemoryMap.get(m.id);
+      const fallbackMem = fallback.memories.find((fm) => fm.id === m.id);
+      return {
+        id: m.id,
+        title: m.title,
+        date: m.date,
+        story: m.story,
+        tag: m.tag,
+        author: m.author,
+        imageBase64: m.image_data ?? undefined,
+        extraImageBase64: m.extra_image_data ?? localMem?.extraImageBase64 ?? undefined,
+        placeName: m.place_name ?? localMem?.placeName ?? fallbackMem?.placeName ?? undefined,
+        lat: m.lat ?? localMem?.lat ?? fallbackMem?.lat ?? undefined,
+        lng: m.lng ?? localMem?.lng ?? fallbackMem?.lng ?? undefined,
+        createdAt: m.created_at,
+      };
+    }),
     loveJar: ((jarRes.data ?? []) as LoveJarRow[]).map((s) => ({
       id: s.id,
       category: s.category,
@@ -330,6 +382,22 @@ export async function fetchLoveSpaceFromSupabase(
           photos: Array.isArray(p.photos) ? p.photos : [],
           author: p.author,
           createdAt: p.created_at,
+        })),
+    albumMedia: albumRes.error
+      ? (localCached.albumMedia ?? [])
+      : ((albumRes.data ?? []) as AlbumMediaRow[]).map((a) => ({
+          id: a.id,
+          albumName: a.album_name,
+          mediaType: a.media_type,
+          storagePath: a.storage_path,
+          publicUrl: a.public_url,
+          thumbnailPath: a.thumbnail_path ?? undefined,
+          thumbnailUrl: a.thumbnail_url ?? undefined,
+          caption: a.caption ?? undefined,
+          durationSeconds: a.duration_seconds ?? undefined,
+          sizeBytes: a.size_bytes ?? undefined,
+          author: a.author,
+          createdAt: a.created_at,
         })),
     music: space.music_config?.customTracks ? space.music_config : fallback.music,
     theme: space.theme_config?.activeTheme ? space.theme_config : fallback.theme,
@@ -548,7 +616,7 @@ export async function insertMemoryDb(
   memory: MemoryItem,
 ): Promise<void> {
   const client = getSupabaseClient(passcodeHash);
-  const { error } = await client.from('memories').insert({
+  const basePayload = {
     id: memory.id,
     space_id: spaceId,
     title: memory.title,
@@ -558,8 +626,22 @@ export async function insertMemoryDb(
     author: memory.author,
     image_data: memory.imageBase64 ?? null,
     created_at: memory.createdAt,
+  };
+  const { error } = await client.from('memories').insert({
+    ...basePayload,
+    extra_image_data: memory.extraImageBase64 ?? null,
+    place_name: memory.placeName ?? null,
+    lat: memory.lat ?? null,
+    lng: memory.lng ?? null,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.includes('column') || error.message.includes('schema cache')) {
+      const retry = await client.from('memories').insert(basePayload);
+      if (retry.error) throw new Error(retry.error.message);
+      return;
+    }
+    throw new Error(error.message);
+  }
 }
 
 export async function deleteMemoryDb(
@@ -576,20 +658,45 @@ export async function updateMemoryDb(
   spaceId: string,
   passcodeHash: string,
   memoryId: string,
-  patch: { title: string; date: string; story: string; tag: MemoryItem['tag'] },
+  patch: {
+    title: string;
+    date: string;
+    story: string;
+    tag: MemoryItem['tag'];
+    placeName?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+  },
 ): Promise<void> {
   const client = getSupabaseClient(passcodeHash);
+  const basePatch = {
+    title: patch.title,
+    date: patch.date,
+    story: patch.story,
+    tag: patch.tag,
+  };
+  const extendedPatch: Record<string, unknown> = { ...basePatch };
+  if (patch.placeName !== undefined) extendedPatch.place_name = patch.placeName;
+  if (patch.lat !== undefined) extendedPatch.lat = patch.lat;
+  if (patch.lng !== undefined) extendedPatch.lng = patch.lng;
+
   const { error } = await client
     .from('memories')
-    .update({
-      title: patch.title,
-      date: patch.date,
-      story: patch.story,
-      tag: patch.tag,
-    })
+    .update(extendedPatch)
     .eq('space_id', spaceId)
     .eq('id', memoryId);
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.includes('column') || error.message.includes('schema cache')) {
+      const retry = await client
+        .from('memories')
+        .update(basePatch)
+        .eq('space_id', spaceId)
+        .eq('id', memoryId);
+      if (retry.error) throw new Error(retry.error.message);
+      return;
+    }
+    throw new Error(error.message);
+  }
 }
 
 export async function insertLoveJarSlipDb(
@@ -859,11 +966,55 @@ export function subscribeToSpaceChanges(
       { event: '*', schema: 'public', table: 'memory_pins', filter: `space_id=eq.${spaceId}` },
       scheduleRefresh,
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'album_media', filter: `space_id=eq.${spaceId}` },
+      scheduleRefresh,
+    )
     .subscribe();
 
   return () => {
     if (debounceTimer) window.clearTimeout(debounceTimer);
     client.removeChannel(channel);
+  };
+}
+
+export interface WatchPartyChannelController {
+  broadcast: (payload: WatchPartyState) => Promise<void>;
+  unsubscribe: () => void;
+}
+
+export function subscribeAndBroadcastWatchParty(
+  spaceId: string,
+  onRemoteWatchParty: (payload: WatchPartyState) => void,
+): WatchPartyChannelController {
+  const client = getRealtimeClient();
+  const channel = client.channel(`watch-party-${spaceId}`, {
+    config: {
+      broadcast: { self: false, ack: false },
+    },
+  });
+
+  channel
+    .on('broadcast', { event: 'watch-party' }, (msg) => {
+      const payload = msg?.payload as WatchPartyState | undefined;
+      if (payload && typeof payload.videoId === 'string' && payload.videoId.length > 0) {
+        onRemoteWatchParty(payload);
+      }
+    })
+    .subscribe();
+
+  return {
+    broadcast: async (payload: WatchPartyState) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'watch-party',
+        payload,
+      });
+    },
+    unsubscribe: () => {
+      client.removeChannel(channel);
+    },
   };
 }
 
@@ -1122,6 +1273,144 @@ export async function deleteMemoryPinDb(
     .eq('space_id', spaceId)
     .eq('id', pinId);
   if (error && !isMissingOptionalTableError(error.message, 'memory_pins')) {
+    throw new Error(error.message);
+  }
+}
+
+export interface SignedAlbumUploadResponse {
+  provider: 'cloudinary';
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  folder: string;
+  publicId: string;
+  fullPublicId: string;
+  resourceType: 'image' | 'video';
+  uploadUrl: string;
+}
+
+export async function requestAlbumUploadUrlDb(
+  spaceId: string,
+  passcodeHash: string,
+  params: {
+    fileExt: string;
+    folder: 'images' | 'videos';
+    mediaType: 'image' | 'video';
+    sizeBytes?: number;
+  },
+): Promise<SignedAlbumUploadResponse> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/album-media`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify({
+      action: 'sign-upload',
+      spaceId,
+      fileExt: params.fileExt,
+      folder: params.folder,
+      mediaType: params.mediaType,
+      sizeBytes: params.sizeBytes,
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as Partial<SignedAlbumUploadResponse> & {
+    error?: string;
+  };
+  if (
+    !response.ok ||
+    !data.uploadUrl ||
+    !data.signature ||
+    !data.apiKey ||
+    !data.publicId ||
+    !data.folder ||
+    !data.timestamp
+  ) {
+    throw new Error(data.error || `Không thể xin chữ ký tải lên Cloudinary (${response.status})`);
+  }
+
+  return {
+    provider: 'cloudinary',
+    cloudName: data.cloudName ?? '',
+    apiKey: data.apiKey,
+    timestamp: data.timestamp,
+    signature: data.signature,
+    folder: data.folder,
+    publicId: data.publicId,
+    fullPublicId: data.fullPublicId ?? `${data.folder}/${data.publicId}`,
+    resourceType: data.resourceType ?? params.mediaType,
+    uploadUrl: data.uploadUrl,
+  };
+}
+
+export async function deleteAlbumStorageFilesDb(
+  spaceId: string,
+  passcodeHash: string,
+  paths: string[],
+): Promise<void> {
+  if (paths.length === 0) return;
+
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/album-media`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify({
+      action: 'delete-files',
+      spaceId,
+      paths,
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error || `Không thể xoá tệp khỏi Storage (${response.status})`);
+  }
+}
+
+export async function insertAlbumMediaDb(
+  spaceId: string,
+  passcodeHash: string,
+  item: AlbumMediaItem,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client.from('album_media').insert({
+    id: item.id,
+    space_id: spaceId,
+    album_name: item.albumName,
+    media_type: item.mediaType,
+    storage_path: item.storagePath,
+    public_url: item.publicUrl,
+    thumbnail_path: item.thumbnailPath ?? null,
+    thumbnail_url: item.thumbnailUrl ?? null,
+    caption: item.caption ?? null,
+    duration_seconds: item.durationSeconds ?? null,
+    size_bytes: item.sizeBytes ?? null,
+    author: item.author,
+    created_at: item.createdAt,
+  });
+  if (error && !isMissingOptionalTableError(error.message, 'album_media')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteAlbumMediaDb(
+  spaceId: string,
+  passcodeHash: string,
+  itemId: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('album_media')
+    .delete()
+    .eq('space_id', spaceId)
+    .eq('id', itemId);
+  if (error && !isMissingOptionalTableError(error.message, 'album_media')) {
     throw new Error(error.message);
   }
 }

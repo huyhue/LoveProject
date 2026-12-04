@@ -276,7 +276,13 @@ Vì trình duyệt giới hạn `localStorage` trong khoảng **~5MB** (tùy tr�
   - Bộ lập lịch trong `LoveAppContext` canh đúng đầu phút để hiển thị Toast, `showNotification` qua Service Worker (dùng `tag` cố định theo ngày để tránh trùng lặp), và tự tắt nhắc nhở 1 lần sau khi đã thông báo; đồng thời đi kèm migration `love_reminders` + `pg_cron`/`pg_net` gọi Edge Function `process-reminders`.
 - **Vòng quay & Bản đồ hành trình (`wheelService.ts` · `DecisionWheelModal.tsx` · `mapService.ts` · `MemoryMapTab.tsx`):**
   - Vòng quay SVG xoay bằng CSS `cubic-bezier(0.17, 0.67, 0.12, 0.99)` kết hợp âm thanh procedural Web Audio API và thông báo Web Push khi bấm chốt đơn (`love_wheel_options`).
-  - Bản đồ hành trình dùng `leaflet` + OpenStreetMap tiles (phủ bộ lọc CSS nền tối) + OpenStreetMap Nominatim search + Geolocation GPS, hỗ trợ 1–2 ảnh nén mỗi điểm ghim (`memory_pins`).
+  - Bản đồ hành trình được gộp chung vào **Khoảnh khắc** (mỗi khoảnh khắc có tùy chọn bật/tắt gắn vị trí `placeName`/`lat`/`lng` qua `LocationPickerField`), hiển thị trên `leaflet` + OpenStreetMap tiles (phủ bộ lọc CSS nền tối) + Nominatim search + Geolocation GPS, hỗ trợ 1–2 ảnh nén mỗi khoảnh khắc (`memories`).
+- **Album Ảnh & Video ngắn trong Không gian (`albumMediaService.ts` · `SpaceAlbumTab.tsx` · `album-media` Edge Function):**
+  - Ảnh được nén trước khi upload qua `compressImageFile` (`maxDimension: 1600`), video ngắn (≤ 50 MB) được trích thời lượng tại client và tự sinh thumbnail frame JPG từ URL transform `so_0,w_640,q_auto,f_jpg` của **Cloudinary**.
+  - Client gọi Edge Function `album-media` (xác thực `x-passcode-hash`) để lấy chữ ký `SHA-1` tạm thời (`CLOUDINARY_API_SECRET` giữ an toàn trong Supabase Edge Function Secrets) và tải trực tiếp lên Cloudinary (`POST /v1_1/<cloud_name>/<resource_type>/upload`) kèm tiến trình %, khi xóa sẽ gọi Cloudinary `destroy` API để xóa tận gốc file; metadata lưu ở `public.album_media` kèm fallback về `localStorage` nếu bảng SQL chưa được chạy migration.
+- **Rạp phim chung YouTube đồng bộ 2 máy & Tối ưu điều hướng (`watchPartyService.ts` · `SpaceAlbumModal.tsx` · `FloatingDock.tsx`):**
+  - Tách 2 cửa sổ chuyên biệt (`music_watch` với tab `Nghe nhạc | Xem phim`, và `space_album` với tab `Giao diện nền | Album`), giúp `FloatingDock` không trùng nút và thanh điều hướng mobile gọn còn 1 tầng 5 nút (`grid-cols-5`).
+  - Sử dụng kênh Supabase Realtime Broadcast (`watch-party-{spaceId}`, `self: false`) để truyền ngay trạng thái `WatchPartyState` (`videoId`, `isPlaying`, `baseTimeSeconds`, `updatedAtMs`, `clientSessionId`) giữa hai máy trong ~50–150ms, đồng thời lưu bền vững vào `couple_spaces.music_config.watchParty` và hiển thị Live Banner ngoài `CenterpieceCounter` để vào xem chỉ với 1 chạm.
 
 ---
 

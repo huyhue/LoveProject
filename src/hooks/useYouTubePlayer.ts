@@ -1,41 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { YouTubeTrack } from '../types/app';
-
-interface YTPlayer {
-  playVideo: () => void;
-  pauseVideo: () => void;
-  loadVideoById: (id: string) => void;
-  cueVideoById: (id: string) => void;
-  setVolume: (vol: number) => void;
-  destroy: () => void;
-}
-
-declare global {
-  interface Window {
-    YT?: {
-      Player: new (
-        element: HTMLElement | string,
-        options: {
-          height?: string | number;
-          width?: string | number;
-          videoId?: string;
-          playerVars?: Record<string, string | number>;
-          events?: {
-            onReady?: () => void;
-            onStateChange?: (event: { data: number }) => void;
-            onError?: (event: { data: number }) => void;
-          };
-        },
-      ) => YTPlayer;
-      PlayerState?: {
-        ENDED: number;
-        PLAYING: number;
-        PAUSED: number;
-      };
-    };
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
+import { loadYouTubeIframeApi, YTPlayerInstance } from './youtubeIframeApi';
 
 export interface UseYouTubePlayerOptions {
   activeTrack: YouTubeTrack | undefined;
@@ -50,35 +15,9 @@ export interface UseYouTubePlayerResult {
   isPlaying: boolean;
   errorMessage: string | null;
   togglePlay: () => void;
+  pause: () => void;
   playTrackNow: (youtubeId: string) => void;
   clearError: () => void;
-}
-
-let apiLoadingPromise: Promise<void> | null = null;
-
-function loadYouTubeIframeApi(): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
-  if (window.YT?.Player) return Promise.resolve();
-  if (apiLoadingPromise) return apiLoadingPromise;
-
-  apiLoadingPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
-    const prevCallback = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      prevCallback?.();
-      resolve();
-    };
-
-    if (!existing) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => reject(new Error('Không thể kết nối YouTube IFrame API.'));
-      document.head.appendChild(script);
-    }
-  });
-
-  return apiLoadingPromise;
 }
 
 export function useYouTubePlayer({
@@ -88,7 +27,7 @@ export function useYouTubePlayer({
   onNextTrack,
 }: UseYouTubePlayerOptions): UseYouTubePlayerResult {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const playerRef = useRef<YTPlayer | null>(null);
+  const playerRef = useRef<YTPlayerInstance | null>(null);
   const isLoopingRef = useRef(isLooping);
   const onNextRef = useRef(onNextTrack);
   const currentVideoIdRef = useRef<string | undefined>(activeTrack?.youtubeId);
@@ -238,12 +177,20 @@ export function useYouTubePlayer({
 
   const clearError = useCallback(() => setErrorMessage(null), []);
 
+  const pause = useCallback(() => {
+    wantAutoPlayRef.current = false;
+    if (playerRef.current && isReady) {
+      playerRef.current.pauseVideo();
+    }
+  }, [isReady]);
+
   return {
     containerRef,
     isReady,
     isPlaying,
     errorMessage,
     togglePlay,
+    pause,
     playTrackNow,
     clearError,
   };

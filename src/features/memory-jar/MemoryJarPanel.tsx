@@ -2,10 +2,14 @@ import { useMemo, useRef, useState } from 'react';
 import {
   BookHeart,
   Expand,
+  ExternalLink,
   Heart,
   Image,
   ImagePlus,
   List,
+  Map as MapIcon,
+  MapPin,
+  Navigation,
   Pencil,
   Plus,
   Shuffle,
@@ -18,7 +22,9 @@ import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
 import { compressImageFile } from '../../services/imageCompressor';
-import { LoveJarCategory, LoveJarSlip, MemoryTag } from '../../types/app';
+import { buildGoogleMapsDirectionsUrl } from '../../services/mapService';
+import { LoveJarCategory, LoveJarSlip, MemoryItem, MemoryTag } from '../../types/app';
+import { LocationPickerField, LocationValue } from './LocationPickerField';
 import { MemoryMapTab } from './MemoryMapTab';
 
 export interface MemoryJarPanelProps {
@@ -39,6 +45,13 @@ const JAR_CATEGORIES: { id: LoveJarCategory; label: string; badgeClass: string }
   { id: 'promise', label: 'Lời hứa nhỏ', badgeClass: 'bg-mint-soft/20 text-mint-soft ring-1 ring-mint-soft/40' },
 ];
 
+const DEFAULT_LOCATION: LocationValue = {
+  enabled: false,
+  placeName: '',
+  lat: 10.7769,
+  lng: 106.7009,
+};
+
 export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
   const { requireWriteAccess } = useAuthGate();
   const {
@@ -53,21 +66,27 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
     showToast,
   } = useLoveApp();
 
-  const [tab, setTab] = useState<'memories' | 'map' | 'love_jar'>('memories');
+  const [tab, setTab] = useState<'memories' | 'love_jar'>('memories');
+  const [memoryView, setMemoryView] = useState<'list' | 'map'>('list');
+  const [focusedMapMemoryId, setFocusedMapMemoryId] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<MemoryTag | 'all'>('all');
+
   const [showMemoryForm, setShowMemoryForm] = useState(false);
-  const [showPinForm, setShowPinForm] = useState(false);
+  const [memTitle, setMemTitle] = useState('');
+  const [memDate, setMemDate] = useState(() => getLocalDateKey());
+  const [memTag, setMemTag] = useState<MemoryTag>('date');
+  const [memStory, setMemStory] = useState('');
+  const [memPhotos, setMemPhotos] = useState<string[]>([]);
+  const [memLocation, setMemLocation] = useState<LocationValue>(DEFAULT_LOCATION);
+  const [compressingImg, setCompressingImg] = useState(false);
+
   const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDate, setEditDate] = useState('');
   const [editTag, setEditTag] = useState<MemoryTag>('date');
   const [editStory, setEditStory] = useState('');
-  const [memTitle, setMemTitle] = useState('');
-  const [memDate, setMemDate] = useState(() => getLocalDateKey());
-  const [memTag, setMemTag] = useState<MemoryTag>('date');
-  const [memStory, setMemStory] = useState('');
-  const [memImage, setMemImage] = useState<string | undefined>(undefined);
-  const [compressingImg, setCompressingImg] = useState(false);
+  const [editLocation, setEditLocation] = useState<LocationValue>(DEFAULT_LOCATION);
+
   const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
   const memFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -84,6 +103,11 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
     return tagFilter === 'all' ? sorted : sorted.filter((m) => m.tag === tagFilter);
   }, [state.memories, tagFilter]);
 
+  const mappedCount = useMemo(
+    () => filteredMemories.filter((m) => typeof m.lat === 'number' && typeof m.lng === 'number').length,
+    [filteredMemories],
+  );
+
   const filteredSlips = useMemo(() => {
     return jarFilter === 'all'
       ? state.loveJar
@@ -91,15 +115,19 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
   }, [state.loveJar, jarFilter]);
 
   const handleSelectMemoryImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []).slice(0, Math.max(0, 2 - memPhotos.length));
+    if (files.length === 0) return;
     setCompressingImg(true);
     try {
-      const compressed = await compressImageFile(file, {
-        maxDimension: 800,
-        maxBytes: 180 * 1024,
-      });
-      setMemImage(compressed);
+      const compressedList: string[] = [];
+      for (const file of files) {
+        const compressed = await compressImageFile(file, {
+          maxDimension: 800,
+          maxBytes: 180 * 1024,
+        });
+        compressedList.push(compressed);
+      }
+      setMemPhotos((prev) => [...prev, ...compressedList].slice(0, 2));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Không thể nén ảnh.', 'error');
     } finally {
@@ -114,17 +142,51 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
       showToast('Hãy nhập tiêu đề và câu chuyện kỷ niệm nhé.', 'error');
       return;
     }
+    if (memLocation.enabled && !memLocation.placeName.trim()) {
+      showToast('Hãy nhập tên địa điểm hoặc tắt tùy chọn ghim bản đồ.', 'error');
+      return;
+    }
+
     addMemory({
       title: memTitle,
       date: memDate,
       story: memStory,
       tag: memTag,
-      imageBase64: memImage,
+      imageBase64: memPhotos[0],
+      extraImageBase64: memPhotos[1],
+      ...(memLocation.enabled
+        ? {
+            placeName: memLocation.placeName,
+            lat: memLocation.lat,
+            lng: memLocation.lng,
+          }
+        : {}),
     });
+
     setMemTitle('');
     setMemStory('');
-    setMemImage(undefined);
+    setMemPhotos([]);
+    setMemLocation(DEFAULT_LOCATION);
     setShowMemoryForm(false);
+  };
+
+  const startEditingMemory = (mem: MemoryItem) => {
+    setMemoryView('list');
+    setEditingMemoryId(mem.id);
+    setEditTitle(mem.title);
+    setEditDate(mem.date);
+    setEditTag(mem.tag);
+    setEditStory(mem.story);
+    setEditLocation(
+      typeof mem.lat === 'number' && typeof mem.lng === 'number'
+        ? {
+            enabled: true,
+            placeName: mem.placeName ?? '',
+            lat: mem.lat,
+            lng: mem.lng,
+          }
+        : DEFAULT_LOCATION,
+    );
   };
 
   const drawRandomSlip = () => {
@@ -156,14 +218,14 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
         isOpen={isOpen}
         onClose={onClose}
         title="Kỷ niệm & Chiếc Lọ Yêu Thương"
-        subtitle="Nơi cất giữ ký ức và những lời động viên ngọt ngào"
+        subtitle="Nơi cất giữ khoảnh khắc, bản đồ hành trình và lời động viên ngọt ngào"
         headerExtra={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-full border border-white/15 bg-black/25 p-1">
               <button
                 type="button"
                 onClick={() => setTab('memories')}
-                className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
+                className={`min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium transition ${
                   tab === 'memories' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
                 }`}
               >
@@ -171,17 +233,8 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setTab('map')}
-                className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
-                  tab === 'map' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
-                }`}
-              >
-                Bản đồ
-              </button>
-              <button
-                type="button"
                 onClick={() => setTab('love_jar')}
-                className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
+                className={`min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium transition ${
                   tab === 'love_jar' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
                 }`}
               >
@@ -193,20 +246,13 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               onClick={() =>
                 requireWriteAccess(() => {
                   if (tab === 'memories') setShowMemoryForm((v) => !v);
-                  else if (tab === 'map') setShowPinForm((v) => !v);
                   else setShowSlipForm((v) => !v);
                 })
               }
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary transition hover:brightness-105"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>
-                {tab === 'memories'
-                  ? 'Thêm khoảnh khắc'
-                  : tab === 'map'
-                    ? 'Ghim điểm mới'
-                    : 'Thả mảnh giấy'}
-              </span>
+              <span>{tab === 'memories' ? 'Thêm khoảnh khắc' : 'Thả mảnh giấy'}</span>
             </button>
           </div>
         }
@@ -271,31 +317,56 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                   className="w-full resize-none rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-sm text-tertiary focus:border-primary focus:outline-none"
                 />
 
+                {/* Optional Map Pin */}
+                <LocationPickerField
+                  value={memLocation}
+                  onChange={setMemLocation}
+                  onNotify={showToast}
+                />
+
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <input
                       ref={memFileRef}
                       type="file"
                       accept="image/*"
+                      multiple
                       onChange={handleSelectMemoryImage}
                       className="hidden"
                     />
-                    <button
-                      type="button"
-                      disabled={compressingImg}
-                      onClick={() => memFileRef.current?.click()}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 text-xs font-medium text-tertiary hover:bg-white/20"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5 text-secondary" />
-                      <span>{compressingImg ? 'Đang nén ảnh...' : 'Đính kèm ảnh (≤180KB)'}</span>
-                    </button>
-                    {memImage && (
-                      <img
-                        src={memImage}
-                        alt="Xem trước"
-                        className="h-10 w-14 rounded-lg border border-white/20 object-cover"
-                      />
+                    {memPhotos.length < 2 && (
+                      <button
+                        type="button"
+                        disabled={compressingImg}
+                        onClick={() => memFileRef.current?.click()}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 text-xs font-medium text-tertiary hover:bg-white/20"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5 text-secondary" />
+                        <span>
+                          {compressingImg
+                            ? 'Đang nén ảnh...'
+                            : `Đính kèm ảnh (${memPhotos.length}/2)`}
+                        </span>
+                      </button>
                     )}
+                    {memPhotos.map((src, idx) => (
+                      <div
+                        key={idx}
+                        className="relative h-10 w-14 overflow-hidden rounded-lg border border-white/20"
+                      >
+                        <img src={src} alt="Xem trước" className="h-full w-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMemPhotos((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="Bỏ ảnh"
+                          className="absolute right-0 top-0 rounded-bl bg-black/70 p-0.5 text-white"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                   <button
                     type="submit"
@@ -307,8 +378,8 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               </form>
             )}
 
-            {/* Tag Filter */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Tag Filter + List/Map View Switcher */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
@@ -336,13 +407,52 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                   </button>
                 ))}
               </div>
-              <span className="tabular-nums text-xs text-on-surface-variant">
-                {filteredMemories.length} khoảnh khắc
-              </span>
+
+              <div className="flex items-center gap-2">
+                <div className="flex rounded-full border border-white/15 bg-black/25 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setMemoryView('list')}
+                    className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+                      memoryView === 'list'
+                        ? 'bg-white/15 text-tertiary'
+                        : 'text-on-surface-variant hover:text-tertiary'
+                    }`}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                    <span>Danh sách ({filteredMemories.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusedMapMemoryId(null);
+                      setMemoryView('map');
+                    }}
+                    className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+                      memoryView === 'map'
+                        ? 'bg-secondary/25 text-secondary'
+                        : 'text-on-surface-variant hover:text-tertiary'
+                    }`}
+                  >
+                    <MapIcon className="h-3.5 w-3.5" />
+                    <span>Bản đồ ({mappedCount})</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {/* Timeline Cards */}
-            {filteredMemories.length === 0 ? (
+            {memoryView === 'map' ? (
+              <MemoryMapTab
+                memories={filteredMemories}
+                initialSelectedId={focusedMapMemoryId}
+                onOpenLightbox={setLightboxImage}
+                onRequestEdit={startEditingMemory}
+                onRequestAddWithMap={() => {
+                  setMemLocation({ ...DEFAULT_LOCATION, enabled: true });
+                  setShowMemoryForm(true);
+                }}
+              />
+            ) : filteredMemories.length === 0 ? (
               <div className="glass-card rounded-card p-8 text-center text-sm text-on-surface-variant">
                 Chưa có khoảnh khắc nào trong mục này.
               </div>
@@ -350,28 +460,47 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               <div className="space-y-4">
                 {filteredMemories.map((mem) => {
                   const tagText = MEMORY_TAGS.find((t) => t.id === mem.tag)?.label ?? 'Kỷ niệm';
+                  const photos = [mem.imageBase64, mem.extraImageBase64].filter(
+                    (s): s is string => Boolean(s),
+                  );
+                  const hasLocation =
+                    typeof mem.lat === 'number' && typeof mem.lng === 'number';
+
                   return (
                     <article
                       key={mem.id}
                       className="glass-card flex flex-col gap-4 rounded-card p-4 sm:flex-row sm:p-5"
                     >
-                      {mem.imageBase64 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLightboxImage({ src: mem.imageBase64!, title: mem.title })
-                          }
-                          className="group relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-2xl border border-white/15 sm:w-52"
-                        >
-                          <img
-                            src={mem.imageBase64}
-                            alt={mem.title}
-                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                          />
-                          <span className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-tertiary backdrop-blur-sm">
-                            <Expand className="h-3.5 w-3.5" />
-                          </span>
-                        </button>
+                      {photos.length > 0 && (
+                        <div className="flex shrink-0 flex-col gap-2 sm:w-52">
+                          <button
+                            type="button"
+                            onClick={() => setLightboxImage({ src: photos[0], title: mem.title })}
+                            className="group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-white/15"
+                          >
+                            <img
+                              src={photos[0]}
+                              alt={mem.title}
+                              className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                            />
+                            <span className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-tertiary backdrop-blur-sm">
+                              <Expand className="h-3.5 w-3.5" />
+                            </span>
+                          </button>
+                          {photos[1] && (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxImage({ src: photos[1], title: mem.title })}
+                              className="group relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-white/15"
+                            >
+                              <img
+                                src={photos[1]}
+                                alt={`${mem.title} 2`}
+                                className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                              />
+                            </button>
+                          )}
+                        </div>
                       )}
 
                       <div className="flex flex-1 flex-col justify-between">
@@ -413,6 +542,11 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                               onChange={(e) => setEditStory(e.target.value)}
                               className="w-full resize-none rounded-xl border border-white/15 bg-black/35 p-3 text-xs text-tertiary focus:border-primary focus:outline-none"
                             />
+                            <LocationPickerField
+                              value={editLocation}
+                              onChange={setEditLocation}
+                              onNotify={showToast}
+                            />
                             <div className="flex justify-end gap-2">
                               <button
                                 type="button"
@@ -428,11 +562,23 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                                     showToast('Hãy nhập đủ tiêu đề và câu chuyện nhé.', 'error');
                                     return;
                                   }
+                                  if (editLocation.enabled && !editLocation.placeName.trim()) {
+                                    showToast(
+                                      'Hãy nhập tên địa điểm hoặc tắt tùy chọn ghim bản đồ.',
+                                      'error',
+                                    );
+                                    return;
+                                  }
                                   updateMemory(mem.id, {
                                     title: editTitle,
                                     date: editDate,
                                     tag: editTag,
                                     story: editStory,
+                                    placeName: editLocation.enabled
+                                      ? editLocation.placeName
+                                      : null,
+                                    lat: editLocation.enabled ? editLocation.lat : null,
+                                    lng: editLocation.enabled ? editLocation.lng : null,
                                   });
                                   setEditingMemoryId(null);
                                 }}
@@ -446,7 +592,7 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                           <>
                             <div>
                               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className="tabular-nums rounded-full bg-secondary/15 px-2.5 py-0.5 text-[11px] font-semibold text-secondary">
                                     {formatDisplayDate(mem.date)}
                                   </span>
@@ -461,6 +607,31 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                               <h3 className="font-display text-lg font-semibold text-tertiary">
                                 {mem.title}
                               </h3>
+                              {hasLocation && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFocusedMapMemoryId(mem.id);
+                                      setMemoryView('map');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-secondary transition hover:bg-white/15"
+                                  >
+                                    <MapPin className="h-3 w-3 shrink-0" />
+                                    <span>{mem.placeName || 'Xem trên bản đồ'}</span>
+                                  </button>
+                                  <a
+                                    href={buildGoogleMapsDirectionsUrl(mem.lat!, mem.lng!)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant hover:text-secondary"
+                                  >
+                                    <Navigation className="h-3 w-3" />
+                                    <span>Chỉ đường</span>
+                                    <ExternalLink className="h-2.5 w-2.5" />
+                                  </a>
+                                </div>
+                              )}
                               <p className="mt-1.5 text-sm leading-relaxed text-on-surface/90">
                                 {mem.story}
                               </p>
@@ -481,15 +652,7 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                               )}
                               <button
                                 type="button"
-                                onClick={() =>
-                                  requireWriteAccess(() => {
-                                    setEditingMemoryId(mem.id);
-                                    setEditTitle(mem.title);
-                                    setEditDate(mem.date);
-                                    setEditTag(mem.tag);
-                                    setEditStory(mem.story);
-                                  })
-                                }
+                                onClick={() => requireWriteAccess(() => startEditingMemory(mem))}
                                 className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-tertiary"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
@@ -513,12 +676,6 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
               </div>
             )}
           </div>
-        ) : tab === 'map' ? (
-          <MemoryMapTab
-            showPinForm={showPinForm}
-            onClosePinForm={() => setShowPinForm(false)}
-            onOpenLightbox={setLightboxImage}
-          />
         ) : (
           /* Love Jar Tab */
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -552,56 +709,44 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                 ))}
               </div>
 
-              {/* Artistic Glass Jar SVG */}
-              <div className="relative flex h-56 w-52 items-center justify-center">
-                <div className="absolute inset-4 rounded-full bg-primary/15 blur-2xl" />
-                <svg viewBox="0 0 180 210" className="relative h-full w-full drop-shadow-2xl" aria-hidden="true">
-                  {/* Cork / Lid */}
-                  <rect x="52" y="14" width="76" height="18" rx="6" fill="#c9935b" />
-                  <rect x="46" y="28" width="88" height="10" rx="5" fill="#e1af7a" />
-                  {/* Jar Body */}
-                  <path
-                    d="M46 42 C34 52 28 70 28 96 L28 172 C28 188 40 198 56 198 L124 198 C140 198 152 188 152 172 L152 96 C152 70 146 52 134 42 Z"
-                    fill="rgba(255, 248, 242, 0.1)"
-                    stroke="rgba(255, 248, 242, 0.35)"
-                    strokeWidth="2.5"
-                  />
-                  {/* Folded colorful paper slips inside */}
-                  <rect x="50" y="138" width="38" height="16" rx="4" transform="rotate(-12 50 138)" fill="#f4a29e" opacity="0.9" />
-                  <rect x="86" y="144" width="40" height="16" rx="4" transform="rotate(14 86 144)" fill="#f6c28b" opacity="0.9" />
-                  <rect x="64" y="118" width="38" height="15" rx="4" transform="rotate(8 64 118)" fill="#a7d7c5" opacity="0.88" />
-                  <rect x="92" y="106" width="34" height="15" rx="4" transform="rotate(-18 92 106)" fill="#f4a29e" opacity="0.85" />
-                  <rect x="48" y="102" width="36" height="15" rx="4" transform="rotate(19 48 102)" fill="#f6c28b" opacity="0.85" />
-                  <rect x="70" y="160" width="42" height="16" rx="4" transform="rotate(-4 70 160)" fill="#fff8f2" opacity="0.85" />
-                  {/* Glass highlight */}
-                  <path d="M44 68 L44 166" stroke="rgba(255,255,255,0.28)" strokeWidth="3" strokeLinecap="round" />
-                </svg>
+              {/* Stylized Frosted Glass Jar */}
+              <div className="relative flex h-56 w-48 flex-col items-center justify-end rounded-b-[2.5rem] rounded-t-2xl border-2 border-white/25 bg-gradient-to-b from-white/10 to-[#f4a29e]/15 p-4 shadow-[0_18px_50px_rgba(244,162,158,0.2)] backdrop-blur-md">
+                <div className="absolute -top-3 h-4 w-28 rounded-full border border-white/30 bg-[#f6c28b]/30" />
+                <div className="mb-3 flex flex-wrap justify-center gap-1.5">
+                  {filteredSlips.slice(0, 12).map((s, idx) => (
+                    <span
+                      key={s.id}
+                      className="h-4 w-7 rounded-md border border-white/25 bg-gradient-to-br from-[#f4a29e]/65 to-[#f6c28b]/55 shadow-sm"
+                      style={{ transform: `rotate(${((idx % 5) - 2) * 8}deg)` }}
+                    />
+                  ))}
+                </div>
+                <BookHeart className="h-8 w-8 text-primary" />
+                <p className="mt-1 text-xs font-medium text-tertiary">
+                  {filteredSlips.length} mảnh giấy trong lọ
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={drawRandomSlip}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-gradient-to-r from-primary to-secondary px-6 py-2.5 text-sm font-semibold text-on-primary shadow-[0_8px_28px_rgba(244,162,158,0.35)] transition hover:brightness-105 active:scale-95"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-gradient-to-r from-primary to-secondary px-6 text-sm font-semibold text-on-primary shadow-lg transition hover:brightness-105 active:scale-95"
               >
-                <Sparkles className="h-4 w-4" />
+                <Shuffle className="h-4 w-4" />
                 <span>Rút ngẫu nhiên 1 mảnh giấy</span>
               </button>
             </div>
 
-            {/* Right: Opened Slip & Add/List */}
+            {/* Right: Drawn Slip Display & Add/List */}
             <div className="space-y-4 lg:col-span-6">
               {showSlipForm && (
-                <form onSubmit={handleCreateSlip} className="glass-card space-y-3 rounded-card p-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-primary">Viết mảnh giấy bỏ vào lọ</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowSlipForm(false)}
-                      className="text-xs text-on-surface-variant"
-                    >
-                      Đóng
-                    </button>
-                  </div>
+                <form
+                  onSubmit={handleCreateSlip}
+                  className="glass-card animate-fade-in-scale space-y-3 rounded-card p-4"
+                >
+                  <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    Thả một mảnh giấy mới vào Chiếc Lọ
+                  </p>
                   <div className="flex flex-wrap gap-1.5">
                     {JAR_CATEGORIES.map((cat) => (
                       <button
@@ -622,13 +767,20 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                     rows={3}
                     value={newSlipContent}
                     onChange={(e) => setNewSlipContent(e.target.value)}
-                    placeholder="Viết một lý do yêu, lời dỗ dành hoặc lời hứa nhỏ..."
-                    className="w-full resize-none rounded-xl border border-white/15 bg-black/35 px-3.5 py-2.5 text-sm text-tertiary focus:border-primary focus:outline-none"
+                    placeholder="Viết một lý do yêu, câu dỗ dành hoặc lời hứa nhỏ..."
+                    className="w-full resize-none rounded-xl border border-white/15 bg-black/35 p-3 text-sm text-tertiary focus:border-primary focus:outline-none"
                   />
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowSlipForm(false)}
+                      className="rounded-full px-3 py-1.5 text-xs text-on-surface-variant"
+                    >
+                      Đóng
+                    </button>
                     <button
                       type="submit"
-                      className="min-h-[38px] rounded-full bg-primary px-4 text-xs font-semibold text-on-primary"
+                      className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-on-primary"
                     >
                       Thả vào lọ
                     </button>
@@ -636,80 +788,72 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                 </form>
               )}
 
-              {/* Opened Slip Showcase */}
               {drawnSlip ? (
-                <div className="glass-card rounded-card p-6">
+                <div className="glass-card animate-fade-in-scale rounded-card border border-primary/35 p-5 sm:p-6">
                   <div className="mb-3 flex items-center justify-between">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                        JAR_CATEGORIES.find((c) => c.id === drawnSlip.category)?.badgeClass ?? ''
-                      }`}
-                    >
-                      {JAR_CATEGORIES.find((c) => c.id === drawnSlip.category)?.label}
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-xs font-medium text-primary">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>
+                        {JAR_CATEGORIES.find((c) => c.id === drawnSlip.category)?.label ?? 'Yêu thương'}
+                      </span>
                     </span>
-                    <Heart className="h-4 w-4 text-primary" />
+                    <span className="text-xs text-secondary">
+                      Từ {getPartnerName(drawnSlip.author)}
+                    </span>
                   </div>
-                  <p className="font-display text-xl italic leading-relaxed text-tertiary">
+                  <p className="font-display text-lg italic leading-relaxed text-tertiary sm:text-xl">
                     “{drawnSlip.content}”
                   </p>
-                  <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-on-surface-variant">
-                    <span>
-                      Từ {getPartnerName(drawnSlip.author)} · {formatDisplayDate(drawnSlip.createdAt.slice(0, 10))}
+                  <div className="mt-4 flex items-center justify-between text-xs text-on-surface-variant">
+                    <span className="inline-flex items-center gap-1">
+                      <Heart className="h-3.5 w-3.5 text-primary" />
+                      Dành riêng cho hai đứa
                     </span>
                     <button
                       type="button"
-                      onClick={drawRandomSlip}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-tertiary transition hover:bg-white/20"
+                      onClick={() => requireWriteAccess(() => deleteLoveJarSlip(drawnSlip.id))}
+                      className="text-on-surface-variant hover:text-error"
                     >
-                      <Shuffle className="h-3.5 w-3.5 text-secondary" />
-                      <span>Rút mảnh khác</span>
+                      Xóa mảnh giấy
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="glass-card rounded-card p-6 text-center text-sm text-on-surface-variant">
-                  Chiếc lọ đang trống, hãy thả mảnh giấy đầu tiên nhé!
+                  Hãy bấm “Rút ngẫu nhiên 1 mảnh giấy” hoặc thả thêm giấy mới nhé!
                 </div>
               )}
 
-              <div className="flex items-center justify-between">
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => setShowAllSlips((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-on-surface-variant hover:text-tertiary"
                 >
                   <List className="h-3.5 w-3.5" />
-                  <span>
-                    {showAllSlips
-                      ? 'Thu gọn danh sách mảnh giấy'
-                      : `Xem tất cả ${filteredSlips.length} mảnh giấy`}
-                  </span>
+                  <span>{showAllSlips ? 'Ẩn danh sách mảnh giấy' : 'Xem toàn bộ mảnh giấy'}</span>
                 </button>
               </div>
 
               {showAllSlips && (
-                <div className="warm-scroll max-h-60 space-y-2 overflow-y-auto pr-1">
+                <div className="space-y-2">
                   {filteredSlips.map((slip) => {
-                    const cat = JAR_CATEGORIES.find((c) => c.id === slip.category);
+                    const meta = JAR_CATEGORIES.find((c) => c.id === slip.category);
                     return (
                       <div
                         key={slip.id}
-                        className="flex items-start justify-between gap-3 rounded-2xl border border-white/10 bg-black/25 p-3.5"
+                        className="glass-card flex items-start justify-between gap-3 rounded-2xl p-3.5 text-xs"
                       >
-                        <div className="min-w-0">
-                          <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${cat?.badgeClass ?? ''}`}>
-                            {cat?.label}
+                        <div>
+                          <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] ${meta?.badgeClass ?? ''}`}>
+                            {meta?.label} · {getPartnerName(slip.author)}
                           </span>
-                          <p className="mt-1.5 text-sm text-tertiary">{slip.content}</p>
-                          <p className="mt-1 text-[11px] text-on-surface-variant">
-                            Từ {getPartnerName(slip.author)}
-                          </p>
+                          <p className="mt-1.5 text-on-surface">{slip.content}</p>
                         </div>
                         <button
                           type="button"
                           onClick={() => requireWriteAccess(() => deleteLoveJarSlip(slip.id))}
-                          aria-label="Xóa mảnh giấy"
-                          className="p-1 text-on-surface-variant hover:text-error"
+                          className="shrink-0 p-1 text-on-surface-variant hover:text-error"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -723,30 +867,27 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
         )}
       </GlassModal>
 
-      {/* Photo Lightbox */}
+      {/* Lightbox Image Zoom */}
       {lightboxImage && (
         <div
           className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
-          role="dialog"
-          aria-modal="true"
           onClick={() => setLightboxImage(null)}
         >
-          <div className="relative max-h-[90dvh] max-w-4xl" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setLightboxImage(null)}
-              aria-label="Đóng ảnh phóng to"
-              className="absolute -right-2 -top-12 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-tertiary hover:bg-white/25"
-            >
-              <X className="h-5 w-5" />
-            </button>
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Đóng ảnh"
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <div className="max-h-[88dvh] max-w-4xl overflow-hidden rounded-2xl border border-white/20">
             <img
               src={lightboxImage.src}
               alt={lightboxImage.title}
-              className="max-h-[82dvh] rounded-2xl object-contain shadow-2xl"
+              className="max-h-[82dvh] w-auto object-contain"
             />
-            <p className="mt-3 text-center font-display text-base text-tertiary">
-              <BookHeart className="mr-1.5 inline h-4 w-4 text-primary" />
+            <p className="bg-black/70 px-4 py-2 text-center text-sm text-tertiary">
               {lightboxImage.title}
             </p>
           </div>

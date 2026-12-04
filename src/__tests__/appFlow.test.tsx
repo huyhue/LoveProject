@@ -30,6 +30,10 @@ vi.mock('../services/supabaseRepository', async () => {
     deleteCustomMilestoneDb: vi.fn(async () => {}),
     importBackupToSupabaseDb: vi.fn(async () => {}),
     subscribeToSpaceChanges: vi.fn(() => () => {}),
+    subscribeAndBroadcastWatchParty: vi.fn(() => ({
+      broadcast: vi.fn(async () => {}),
+      unsubscribe: vi.fn(),
+    })),
     getVapidPublicKeyDb: vi.fn(async () => null),
     upsertPushSubscriptionDb: vi.fn(async () => {}),
     removePushSubscriptionDb: vi.fn(async () => {}),
@@ -42,6 +46,21 @@ vi.mock('../services/supabaseRepository', async () => {
     deleteWheelOptionDb: vi.fn(async () => {}),
     insertMemoryPinDb: vi.fn(async () => {}),
     deleteMemoryPinDb: vi.fn(async () => {}),
+    requestAlbumUploadUrlDb: vi.fn(async () => ({
+      provider: 'cloudinary',
+      cloudName: 'eorsidad',
+      apiKey: 'mock-key',
+      timestamp: 1700000000,
+      signature: 'mock-signature',
+      folder: 'love-space/test-space/images',
+      publicId: 'mock-id',
+      fullPublicId: 'love-space/test-space/images/mock-id',
+      resourceType: 'image',
+      uploadUrl: 'https://api.cloudinary.com/v1_1/eorsidad/image/upload',
+    })),
+    deleteAlbumStorageFilesDb: vi.fn(async () => {}),
+    insertAlbumMediaDb: vi.fn(async () => {}),
+    deleteAlbumMediaDb: vi.fn(async () => {}),
   };
 });
 
@@ -178,6 +197,8 @@ describe('App UI Integration Flow', () => {
     });
 
     expect(container.textContent).toContain('Chuyến đi Đà Lạt đầu tiên');
+    expect(container.textContent).toContain('Đồi chè Cầu Đất, Đà Lạt');
+    expect(container.textContent).toContain('Bản đồ (2)');
 
     const jarTabBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Chiếc Lọ Love Jar',
@@ -296,5 +317,108 @@ describe('App UI Integration Flow', () => {
     expect(container.textContent).toContain('Vòng quay Hôm nay ăn gì / Đi đâu?');
     expect(container.textContent).toContain('Lẩu bò / Lẩu Thái nóng');
     expect(container.textContent).toContain('Bún đậu mắm tôm');
+  });
+
+  it('opens Không gian modal and switches to Album tab for photos and short videos', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const spaceBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Không gian'),
+    );
+    expect(spaceBtn).toBeTruthy();
+
+    await act(async () => {
+      spaceBtn!.click();
+    });
+
+    const albumTabBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Album',
+    );
+    expect(albumTabBtn).toBeTruthy();
+
+    await act(async () => {
+      albumTabBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Album Ảnh & Video Ngắn của hai bạn');
+    expect(container.textContent).toContain('Tải ảnh / video');
+    expect(container.textContent).toContain('Tất cả album (0)');
+  });
+
+  it('opens Giải trí -> Xem phim, starts a watch party, and renders live centerpiece banner', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Unlock via passcode 0122
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const musicWatchBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Giải trí'),
+    );
+    expect(musicWatchBtn).toBeTruthy();
+    await act(async () => {
+      musicWatchBtn!.click();
+    });
+
+    const movieTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Xem phim'),
+    );
+    expect(movieTabBtn).toBeTruthy();
+    await act(async () => {
+      movieTabBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Rạp phim chung YouTube (Đồng bộ 2 máy)');
+
+    const urlInput = container.querySelector(
+      'input[placeholder*="Dán link phim/video YouTube"]',
+    ) as HTMLInputElement;
+    expect(urlInput).toBeTruthy();
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(urlInput, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90');
+      urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const startPartyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Phát đồng bộ 2 máy'),
+    );
+    await act(async () => {
+      startPartyBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Đang kết nối cùng thời điểm');
+    expect(container.textContent).toContain('Bắt kịp ngay');
+    expect(container.textContent).toContain('Phim YouTube (dQw4w9WgXcQ)');
+    expect(container.textContent).toContain('đang mở xem phim · Xem cùng');
   });
 });

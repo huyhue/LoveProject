@@ -81,12 +81,65 @@ export function loadAppState(now: Date = new Date()): LoveAppState {
       }
     }
 
-    if (rolled.wheelOptions === undefined || rolled.memoryPins === undefined) {
+    if (rolled.wheelOptions === undefined) {
       const defaults = createSeedState(now);
       normalized = {
         ...normalized,
-        wheelOptions: rolled.wheelOptions ?? defaults.wheelOptions,
-        memoryPins: rolled.memoryPins ?? defaults.memoryPins,
+        wheelOptions: defaults.wheelOptions,
+      };
+      migratedSeed = true;
+    }
+
+    // Merge legacy separate memoryPins & seed locations into unified memories
+    const seedLocs = new Map(
+      createSeedState(now)
+        .memories.filter((m) => m.lat !== undefined && m.lng !== undefined)
+        .map((m) => [m.id, { placeName: m.placeName, lat: m.lat, lng: m.lng }]),
+    );
+    let memoriesChanged = false;
+    let nextMemories = normalized.memories.map((m) => {
+      const seedLoc = seedLocs.get(m.id);
+      if (seedLoc && (m.lat === undefined || m.lng === undefined)) {
+        memoriesChanged = true;
+        return { ...m, ...seedLoc };
+      }
+      return m;
+    });
+
+    if (rolled.memoryPins && rolled.memoryPins.length > 0) {
+      const existingTitles = new Set(nextMemories.map((m) => `${m.title}|${m.date}`));
+      const extraFromPins = rolled.memoryPins
+        .filter(
+          (p) =>
+            p.id !== 'pin-dalat' &&
+            p.id !== 'pin-cafe' &&
+            !existingTitles.has(`${p.title}|${p.date}`),
+        )
+        .map((p) => ({
+          id: p.id,
+          title: p.title,
+          date: p.date,
+          story: p.note || p.placeName,
+          tag: 'date' as const,
+          author: p.author,
+          imageBase64: p.photos[0],
+          extraImageBase64: p.photos[1],
+          placeName: p.placeName,
+          lat: p.lat,
+          lng: p.lng,
+          createdAt: p.createdAt,
+        }));
+      if (extraFromPins.length > 0) {
+        nextMemories = [...extraFromPins, ...nextMemories];
+      }
+      memoriesChanged = true;
+    }
+
+    if (memoriesChanged || rolled.memoryPins !== undefined) {
+      normalized = {
+        ...normalized,
+        memories: nextMemories,
+        memoryPins: undefined,
       };
       migratedSeed = true;
     }

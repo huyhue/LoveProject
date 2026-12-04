@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTimeOfDay } from '../hooks/useTimeOfDay';
 import { useYouTubePlayer, UseYouTubePlayerResult } from '../hooks/useYouTubePlayer';
+import { uploadSingleAlbumMedia } from '../services/albumMediaService';
 import { hashPasscode } from '../services/cryptoService';
 import {
   buildMomentPushPayload,
@@ -22,6 +23,8 @@ import { getStorageUsage, loadAppState, saveAppState, StorageUsageInfo } from '.
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
   changePasscodeOnSupabase,
+  deleteAlbumMediaDb,
+  deleteAlbumStorageFilesDb,
   deleteChecklistItemDb,
   deleteCustomMilestoneDb,
   deleteDailyNoteDb,
@@ -33,6 +36,7 @@ import {
   fetchLoveSpaceFromSupabase,
   importBackupToSupabaseDb,
   insertAdHocChecklistItemDb,
+  insertAlbumMediaDb,
   insertCustomMilestoneDb,
   insertDailyNoteDb,
   insertLoveJarSlipDb,
@@ -40,6 +44,7 @@ import {
   insertMemoryPinDb,
   insertReminderDb,
   insertWheelOptionDb,
+  subscribeAndBroadcastWatchParty,
   subscribeToSpaceChanges,
   syncCareTemplatesDb,
   togglePinDailyNoteDb,
@@ -48,9 +53,12 @@ import {
   updateMemoryDb,
   updateReminderDb,
   updateWheelOptionDb,
+  WatchPartyChannelController,
 } from '../services/supabaseRepository';
+import { CLIENT_WATCH_SESSION_ID } from '../services/watchPartyService';
 import {
   ActivePanel,
+  AlbumMediaItem,
   CareTemplateItem,
   CustomMilestone,
   LoveAppState,
@@ -62,6 +70,7 @@ import {
   PersonaId,
   ThemeConfig,
   ThemeId,
+  WatchPartyState,
   WheelCategory,
   WheelOption,
   YouTubeTrack,
@@ -106,10 +115,22 @@ interface LoveAppContextValue {
     story: string;
     tag: MemoryTag;
     imageBase64?: string;
+    extraImageBase64?: string;
+    placeName?: string;
+    lat?: number;
+    lng?: number;
   }) => void;
   updateMemory: (
     id: string,
-    patch: { title: string; date: string; story: string; tag: MemoryTag },
+    patch: {
+      title: string;
+      date: string;
+      story: string;
+      tag: MemoryTag;
+      placeName?: string | null;
+      lat?: number | null;
+      lng?: number | null;
+    },
   ) => void;
   deleteMemory: (id: string) => void;
   addLoveJarSlip: (category: LoveJarCategory, content: string) => void;
@@ -144,6 +165,15 @@ interface LoveAppContextValue {
   }) => void;
   deleteMemoryPin: (id: string) => void;
 
+  // Space Media Album (Photos & Short Videos)
+  uploadAlbumFiles: (
+    files: File[],
+    albumName: string,
+    caption: string,
+    onProgress?: (pct: number) => void,
+  ) => Promise<AlbumMediaItem[]>;
+  deleteAlbumMedia: (item: AlbumMediaItem) => void;
+
   // Music
   activeTrack: YouTubeTrack | undefined;
   youtubePlayer: UseYouTubePlayerResult;
@@ -154,6 +184,20 @@ interface LoveAppContextValue {
   removeCustomTrack: (trackId: string) => void;
   setYoutubeVolume: (vol: number) => void;
   toggleLoop: () => void;
+
+  // Watch Party ("Xem phim cùng nhau")
+  watchParty: WatchPartyState | undefined;
+  syncWatchPartyState: (
+    payload: {
+      videoId: string;
+      title: string;
+      url: string;
+      isPlaying: boolean;
+      baseTimeSeconds: number;
+    },
+    options?: { notifyPartner?: boolean; toastMessage?: string },
+  ) => void;
+  clearWatchParty: () => void;
 
   // Theme Customizer
   effectiveTheme: ThemeConfig;
@@ -197,6 +241,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   stateRef.current = state;
   const remoteUpdatedTrackIdRef = useRef<string | null>(null);
   const lastNotifiedMusicRef = useRef<{ trackId: string; sentAt: number } | null>(null);
+  const watchPartyChannelRef = useRef<WatchPartyChannelController | null>(null);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     setToast({ id: Date.now(), type, text });
@@ -220,9 +265,20 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (stateRef.current.music.activeTrackId !== appState.music.activeTrackId) {
         remoteUpdatedTrackIdRef.current = appState.music.activeTrackId;
       }
+      const localWp = stateRef.current.music.watchParty;
+      const remoteWp = appState.music.watchParty;
+      const resolvedWatchParty =
+        localWp && (!remoteWp || localWp.updatedAtMs > remoteWp.updatedAtMs) ? localWp : remoteWp;
+      const mergedAppState: LoveAppState = {
+        ...appState,
+        music: {
+          ...appState.music,
+          watchParty: resolvedWatchParty,
+        },
+      };
       setSpaceId(remoteSpaceId);
-      setState(appState);
-      saveAppState(appState);
+      setState(mergedAppState);
+      saveAppState(mergedAppState);
       setSyncStatus('synced');
     } catch {
       setSyncStatus('offline');
@@ -246,6 +302,33 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       refreshFromSupabase(todayKey);
     });
   }, [spaceId, refreshFromSupabase, todayKey]);
+
+  useEffect(() => {
+    if (!spaceId || !isSupabaseConfigured()) return;
+    const controller = subscribeAndBroadcastWatchParty(spaceId, (remoteWp) => {
+      if (remoteWp.clientSessionId === CLIENT_WATCH_SESSION_ID) return;
+      setState((prev) => {
+        const currentWp = prev.music.watchParty;
+        if (currentWp && currentWp.updatedAtMs > remoteWp.updatedAtMs) {
+          return prev;
+        }
+        const next: LoveAppState = {
+          ...prev,
+          music: {
+            ...prev.music,
+            watchParty: remoteWp,
+          },
+        };
+        saveAppState(next);
+        return next;
+      });
+    });
+    watchPartyChannelRef.current = controller;
+    return () => {
+      watchPartyChannelRef.current = null;
+      controller.unsubscribe();
+    };
+  }, [spaceId]);
 
   // Local midnight rollover fallback
   useEffect(() => {
@@ -564,7 +647,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   // Memories & Love Jar
   const addMemory = useCallback(
-    (payload: { title: string; date: string; story: string; tag: MemoryTag; imageBase64?: string }) => {
+    (payload: {
+      title: string;
+      date: string;
+      story: string;
+      tag: MemoryTag;
+      imageBase64?: string;
+      extraImageBase64?: string;
+      placeName?: string;
+      lat?: number;
+      lng?: number;
+    }) => {
       const memory = {
         id: `mem-${Date.now()}`,
         title: payload.title.trim(),
@@ -573,6 +666,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         tag: payload.tag,
         author: activePersona,
         imageBase64: payload.imageBase64,
+        extraImageBase64: payload.extraImageBase64,
+        placeName: payload.placeName?.trim() || undefined,
+        lat: payload.lat,
+        lng: payload.lng,
         createdAt: new Date().toISOString(),
       };
 
@@ -581,14 +678,16 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           ...prev,
           memories: [memory, ...prev.memories],
         }),
-        'Đã lưu kỷ niệm mới!',
+        memory.placeName
+          ? 'Đã lưu khoảnh khắc & ghim lên bản đồ!'
+          : 'Đã lưu khoảnh khắc mới!',
       );
 
       runRemoteMutation((sid, hash) => insertMemoryDb(sid, hash, memory));
       pushToPartner(
         buildMomentPushPayload(
           getPartnerName(activePersona),
-          memory.title,
+          memory.placeName ? `${memory.title} (${memory.placeName})` : memory.title,
           memory.story,
           Boolean(memory.imageBase64),
         ),
@@ -613,12 +712,26 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const updateMemory = useCallback(
-    (id: string, patch: { title: string; date: string; story: string; tag: MemoryTag }) => {
+    (
+      id: string,
+      patch: {
+        title: string;
+        date: string;
+        story: string;
+        tag: MemoryTag;
+        placeName?: string | null;
+        lat?: number | null;
+        lng?: number | null;
+      },
+    ) => {
       const cleaned = {
         title: patch.title.trim(),
         date: patch.date,
         story: patch.story.trim(),
         tag: patch.tag,
+        placeName: patch.placeName === null ? undefined : patch.placeName?.trim() || undefined,
+        lat: patch.lat === null ? undefined : patch.lat,
+        lng: patch.lng === null ? undefined : patch.lng,
       };
       if (!cleaned.title || !cleaned.story) return;
 
@@ -630,7 +743,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         'Đã cập nhật khoảnh khắc!',
       );
 
-      runRemoteMutation((sid, hash) => updateMemoryDb(sid, hash, id, cleaned));
+      runRemoteMutation((sid, hash) =>
+        updateMemoryDb(sid, hash, id, {
+          title: cleaned.title,
+          date: cleaned.date,
+          story: cleaned.story,
+          tag: cleaned.tag,
+          placeName: patch.placeName === null ? null : cleaned.placeName,
+          lat: patch.lat === null ? null : cleaned.lat,
+          lng: patch.lng === null ? null : cleaned.lng,
+        }),
+      );
     },
     [persistLocalUpdate, runRemoteMutation],
   );
@@ -1015,6 +1138,89 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [persistLocalUpdate, runRemoteMutation],
   );
 
+  // Space Media Album Actions
+  const uploadAlbumFiles = useCallback(
+    async (
+      files: File[],
+      albumName: string,
+      caption: string,
+      onProgress?: (pct: number) => void,
+    ): Promise<AlbumMediaItem[]> => {
+      if (!spaceId || !passcodeHash) {
+        const msg = 'Vui lòng mở khóa không gian với mã bí mật và kết nối mạng để tải ảnh/video lên Album.';
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+      if (files.length === 0) return [];
+
+      const uploadedItems: AlbumMediaItem[] = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        const item = await uploadSingleAlbumMedia({
+          spaceId,
+          passcodeHash,
+          file,
+          albumName,
+          caption,
+          author: activePersona,
+          onProgress: (filePct) => {
+            const overall = Math.round(((i + filePct / 100) / files.length) * 100);
+            onProgress?.(overall);
+          },
+        });
+        await insertAlbumMediaDb(spaceId, passcodeHash, item);
+        uploadedItems.push(item);
+        persistLocalUpdate((prev) => ({
+          ...prev,
+          albumMedia: [item, ...(prev.albumMedia ?? [])],
+        }));
+      }
+
+      const imageCount = uploadedItems.filter((x) => x.mediaType === 'image').length;
+      const videoCount = uploadedItems.filter((x) => x.mediaType === 'video').length;
+      const summaryLabel =
+        imageCount > 0 && videoCount > 0
+          ? `${imageCount} ảnh và ${videoCount} video`
+          : videoCount > 0
+            ? `${videoCount} video ngắn`
+            : `${imageCount} ảnh`;
+
+      showToast(`Đã tải lên ${summaryLabel} vào Album "${albumName.trim() || 'Kỷ niệm chung'}"!`, 'success');
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa thêm ${summaryLabel} vào Album`,
+        body: buildPushSnippet(
+          caption.trim()
+            ? `${albumName.trim() || 'Kỷ niệm chung'} · ${caption.trim()}`
+            : albumName.trim() || 'Kỷ niệm chung',
+        ),
+        tag: 'album-media-added',
+      });
+
+      return uploadedItems;
+    },
+    [activePersona, getPartnerName, passcodeHash, persistLocalUpdate, pushToPartner, showToast, spaceId],
+  );
+
+  const deleteAlbumMedia = useCallback(
+    (item: AlbumMediaItem) => {
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          albumMedia: (prev.albumMedia ?? []).filter((entry) => entry.id !== item.id),
+        }),
+        item.mediaType === 'video' ? 'Đã xoá video khỏi Album.' : 'Đã xoá ảnh khỏi Album.',
+      );
+      const storagePaths = item.storagePath
+        ? [`${item.mediaType}:${item.storagePath}`]
+        : [];
+      runRemoteMutation(async (sid, hash) => {
+        await deleteAlbumMediaDb(sid, hash, item.id);
+        await deleteAlbumStorageFilesDb(sid, hash, storagePaths);
+      });
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
   // Music & Offline Ambient Audio
   const activeTrack = useMemo(
     () =>
@@ -1162,6 +1368,72 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const toggleLoop = useCallback(() => {
     const nextMusic = { ...stateRef.current.music, isLooping: !stateRef.current.music.isLooping };
     persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+    syncMusicToCloudIfUnlocked(nextMusic);
+  }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
+
+  // Watch Party Actions
+  const syncWatchPartyState = useCallback(
+    (
+      payload: {
+        videoId: string;
+        title: string;
+        url: string;
+        isPlaying: boolean;
+        baseTimeSeconds: number;
+      },
+      options?: { notifyPartner?: boolean; toastMessage?: string },
+    ) => {
+      if (payload.isPlaying && youtubePlayer.isPlaying) {
+        youtubePlayer.pause();
+      }
+
+      const nextWatchParty: WatchPartyState = {
+        videoId: payload.videoId,
+        title: payload.title.trim() || 'Phim / Video YouTube',
+        url: payload.url.trim(),
+        isPlaying: payload.isPlaying,
+        baseTimeSeconds: Math.max(0, payload.baseTimeSeconds),
+        updatedAtMs: Date.now(),
+        updatedBy: activePersona,
+        clientSessionId: CLIENT_WATCH_SESSION_ID,
+      };
+
+      const nextMusic: LoveAppState['music'] = {
+        ...stateRef.current.music,
+        watchParty: nextWatchParty,
+      };
+
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), options?.toastMessage);
+      syncMusicToCloudIfUnlocked(nextMusic);
+
+      watchPartyChannelRef.current?.broadcast(nextWatchParty).catch(() => {
+        // Best-effort Realtime broadcast; DB sync backs it up
+      });
+
+      if (options?.notifyPartner) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} vừa bật phòng xem phim`,
+          body: buildPushSnippet(`Cùng xem: ${nextWatchParty.title}`),
+          tag: 'watch-party-started',
+        });
+      }
+    },
+    [
+      activePersona,
+      getPartnerName,
+      persistLocalUpdate,
+      pushToPartner,
+      syncMusicToCloudIfUnlocked,
+      youtubePlayer,
+    ],
+  );
+
+  const clearWatchParty = useCallback(() => {
+    const nextMusic: LoveAppState['music'] = {
+      ...stateRef.current.music,
+      watchParty: undefined,
+    };
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), 'Đã đóng phòng xem phim.');
     syncMusicToCloudIfUnlocked(nextMusic);
   }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
@@ -1365,6 +1637,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         announceWheelDecision,
         addMemoryPin,
         deleteMemoryPin,
+        uploadAlbumFiles,
+        deleteAlbumMedia,
         activeTrack,
         youtubePlayer,
         selectTrack,
@@ -1374,6 +1648,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         removeCustomTrack,
         setYoutubeVolume,
         toggleLoop,
+        watchParty: state.music.watchParty,
+        syncWatchPartyState,
+        clearWatchParty,
         effectiveTheme,
         selectTheme,
         setCustomBackground,
