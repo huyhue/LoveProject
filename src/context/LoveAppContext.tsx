@@ -2,6 +2,16 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useTimeOfDay } from '../hooks/useTimeOfDay';
 import { useYouTubePlayer, UseYouTubePlayerResult } from '../hooks/useYouTubePlayer';
 import { uploadSingleAlbumMedia } from '../services/albumMediaService';
+import {
+  ChatCardPayload,
+  CoupleMoodId,
+  countUnreadChatMessages,
+  encodeChatCardContent,
+  getChatMessagePreview,
+  mergeChatMessage,
+  toggleChatReaction,
+  uploadChatImageToCloudinary,
+} from '../services/chatService';
 import { hashPasscode } from '../services/cryptoService';
 import {
   buildMomentPushPayload,
@@ -9,7 +19,7 @@ import {
   buildPushSnippet,
   notifyPartnerDevices,
 } from '../services/pushNotificationService';
-import { getLocalDateKey } from '../services/dateCalculator';
+import { formatDisplayDate, getLocalDateKey } from '../services/dateCalculator';
 import {
   buildReminderPushPayload,
   getCurrentTimeHHmm,
@@ -19,12 +29,15 @@ import {
 } from '../services/reminderService';
 import { ensureTodayRecord } from '../services/rolloverService';
 import { createSeedState } from '../services/seedData';
+import { parseShortVideoUrl } from '../services/shortFeedService';
 import { getStorageUsage, loadAppState, saveAppState, StorageUsageInfo } from '../services/storageService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
   changePasscodeOnSupabase,
+  ChatRealtimeController,
   deleteAlbumMediaDb,
   deleteAlbumStorageFilesDb,
+  deleteChatMessageDb,
   deleteChecklistItemDb,
   deleteCustomMilestoneDb,
   deleteDailyNoteDb,
@@ -33,10 +46,12 @@ import {
   deleteMemoryPinDb,
   deleteReminderDb,
   deleteWheelOptionDb,
+  fetchChatMessagesDb,
   fetchLoveSpaceFromSupabase,
   importBackupToSupabaseDb,
   insertAdHocChecklistItemDb,
   insertAlbumMediaDb,
+  insertChatMessageDb,
   insertCustomMilestoneDb,
   insertDailyNoteDb,
   insertLoveJarSlipDb,
@@ -44,10 +59,17 @@ import {
   insertMemoryPinDb,
   insertReminderDb,
   insertWheelOptionDb,
+  markChatMessagesReadDb,
+  resolveTikTokUrlDb,
+  ShortFeedChannelController,
+  subscribeAndBroadcastShortFeed,
   subscribeAndBroadcastWatchParty,
+  subscribeChatRealtime,
   subscribeToSpaceChanges,
   syncCareTemplatesDb,
+  toggleMemoryHeartDb,
   togglePinDailyNoteDb,
+  updateChatMessageReactionsDb,
   updateChecklistCompletedByDb,
   updateCoupleSpaceDb,
   updateMemoryDb,
@@ -60,6 +82,7 @@ import {
   ActivePanel,
   AlbumMediaItem,
   CareTemplateItem,
+  ChatMessage,
   CustomMilestone,
   LoveAppState,
   LoveJarCategory,
@@ -68,6 +91,8 @@ import {
   MemoryTag,
   MoodTag,
   PersonaId,
+  SharedShortClip,
+  ShortFeedSyncState,
   ThemeConfig,
   ThemeId,
   WatchPartyState,
@@ -92,7 +117,9 @@ interface LoveAppContextValue {
   now: Date;
   todayKey: string;
   activePanel: ActivePanel;
+  activeSubTab: string | null;
   setActivePanel: (panel: ActivePanel) => void;
+  openFeaturePanel: (panel: ActivePanel, subTab?: string) => void;
   storageUsage: StorageUsageInfo;
   toast: ToastMessage | null;
   showToast: (text: string, type?: ToastMessage['type']) => void;
@@ -132,6 +159,7 @@ interface LoveAppContextValue {
       lng?: number | null;
     },
   ) => void;
+  toggleMemoryHeart: (id: string) => void;
   deleteMemory: (id: string) => void;
   addLoveJarSlip: (category: LoveJarCategory, content: string) => void;
   deleteLoveJarSlip: (id: string) => void;
@@ -145,6 +173,7 @@ interface LoveAppContextValue {
   }) => void;
   toggleReminderEnabled: (id: string) => void;
   toggleReminderRepeat: (id: string) => void;
+  updateReminderDate: (id: string, targetDate: string) => void;
   deleteReminder: (id: string) => void;
 
   // Decision Wheel ("Hôm nay ăn gì / Đi đâu?")
@@ -199,6 +228,37 @@ interface LoveAppContextValue {
   ) => void;
   clearWatchParty: () => void;
 
+  // Shared TikTok & Shorts Feed
+  shortClips: SharedShortClip[];
+  shortFeedSync: ShortFeedSyncState | undefined;
+  addShortClip: (payload: { url: string; title?: string }) => Promise<SharedShortClip>;
+  selectShortClip: (clipId: string) => void;
+  toggleShortClipHeart: (clipId: string) => void;
+  deleteShortClip: (clipId: string) => void;
+
+  // Realtime 2-Person Chat
+  chatMessages: ChatMessage[];
+  unreadChatCount: number;
+  onlinePersonas: PersonaId[];
+  partnerInChat: boolean;
+  partnerTyping: PersonaId | null;
+  myChatMood: CoupleMoodId | null;
+  partnerChatMood: CoupleMoodId | null;
+  nudgePulseAt: number;
+  setMyChatMood: (mood: CoupleMoodId | null) => void;
+  sendChatMessage: (payload: {
+    content: string;
+    replyToId?: string;
+    imageFile?: File;
+  }) => Promise<void>;
+  sendChatCard: (card: ChatCardPayload) => Promise<void>;
+  sendChatNudge: (text?: string) => void;
+  toggleMessageReaction: (messageId: string, emoji: string) => void;
+  deleteChatMessage: (messageId: string) => void;
+  markAllChatRead: () => void;
+  notifyChatTyping: (isTyping: boolean) => void;
+  setChatViewportOpen: (isOpen: boolean) => void;
+
   // Theme Customizer
   effectiveTheme: ThemeConfig;
   selectTheme: (themeId: ThemeId) => void;
@@ -235,13 +295,54 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
   const [previewTheme, setPreviewTheme] = useState<ThemeConfig | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
+  const [activeSubTab, setActiveSubTab] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const openFeaturePanel = useCallback((panel: ActivePanel, subTab?: string) => {
+    setActiveSubTab(subTab ?? null);
+    setActivePanel(panel);
+  }, []);
 
   const stateRef = useRef(state);
   stateRef.current = state;
+  const passcodeHashRef = useRef(passcodeHash);
+  passcodeHashRef.current = passcodeHash;
   const remoteUpdatedTrackIdRef = useRef<string | null>(null);
   const lastNotifiedMusicRef = useRef<{ trackId: string; sentAt: number } | null>(null);
   const watchPartyChannelRef = useRef<WatchPartyChannelController | null>(null);
+  const shortFeedChannelRef = useRef<ShortFeedChannelController | null>(null);
+  const chatRealtimeRef = useRef<ChatRealtimeController | null>(null);
+  const typingClearTimerRef = useRef<number | null>(null);
+
+  const [onlinePersonas, setOnlinePersonas] = useState<PersonaId[]>([]);
+  const [partnerInChat, setPartnerInChat] = useState(false);
+  const [partnerTyping, setPartnerTyping] = useState<PersonaId | null>(null);
+  const [personaMoods, setPersonaMoods] = useState<Partial<Record<PersonaId, CoupleMoodId>>>({});
+  const [myChatMood, setMyChatMoodState] = useState<CoupleMoodId | null>(() => {
+    try {
+      const saved = localStorage.getItem(`ymn_chat_mood_${activePersona}`);
+      return (saved as CoupleMoodId) || null;
+    } catch {
+      return null;
+    }
+  });
+  const myChatMoodRef = useRef<CoupleMoodId | null>(myChatMood);
+  myChatMoodRef.current = myChatMood;
+  const [nudgePulseAt, setNudgePulseAt] = useState(0);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const isChatOpenRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(`ymn_chat_mood_${activePersona}`);
+      const resolved = (saved as CoupleMoodId) || null;
+      setMyChatMoodState(resolved);
+      myChatMoodRef.current = resolved;
+    } catch {
+      setMyChatMoodState(null);
+      myChatMoodRef.current = null;
+    }
+  }, [activePersona]);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     setToast({ id: Date.now(), type, text });
@@ -262,6 +363,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     }
     try {
       const { spaceId: remoteSpaceId, appState } = await fetchLoveSpaceFromSupabase(currentDayKey);
+      const currentHash = passcodeHashRef.current;
+      const remoteChatMessages = currentHash
+        ? await fetchChatMessagesDb(remoteSpaceId, currentHash)
+        : null;
+
       if (stateRef.current.music.activeTrackId !== appState.music.activeTrackId) {
         remoteUpdatedTrackIdRef.current = appState.music.activeTrackId;
       }
@@ -269,11 +375,20 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       const remoteWp = appState.music.watchParty;
       const resolvedWatchParty =
         localWp && (!remoteWp || localWp.updatedAtMs > remoteWp.updatedAtMs) ? localWp : remoteWp;
+      const localShortSync = stateRef.current.music.shortFeedSync;
+      const remoteShortSync = appState.music.shortFeedSync;
+      const preferLocalShort =
+        localShortSync && (!remoteShortSync || localShortSync.updatedAtMs > remoteShortSync.updatedAtMs);
       const mergedAppState: LoveAppState = {
         ...appState,
+        chatMessages: remoteChatMessages ?? stateRef.current.chatMessages ?? [],
         music: {
           ...appState.music,
           watchParty: resolvedWatchParty,
+          shortClips: preferLocalShort
+            ? (stateRef.current.music.shortClips ?? appState.music.shortClips)
+            : (appState.music.shortClips ?? stateRef.current.music.shortClips),
+          shortFeedSync: preferLocalShort ? localShortSync : remoteShortSync,
         },
       };
       setSpaceId(remoteSpaceId);
@@ -326,6 +441,34 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     watchPartyChannelRef.current = controller;
     return () => {
       watchPartyChannelRef.current = null;
+      controller.unsubscribe();
+    };
+  }, [spaceId]);
+
+  useEffect(() => {
+    if (!spaceId || !isSupabaseConfigured()) return;
+    const controller = subscribeAndBroadcastShortFeed(spaceId, (payload) => {
+      if (payload.sync.clientSessionId === CLIENT_WATCH_SESSION_ID) return;
+      setState((prev) => {
+        const currentSync = prev.music.shortFeedSync;
+        if (currentSync && currentSync.updatedAtMs > payload.sync.updatedAtMs) {
+          return prev;
+        }
+        const next: LoveAppState = {
+          ...prev,
+          music: {
+            ...prev.music,
+            shortClips: payload.clips ?? prev.music.shortClips,
+            shortFeedSync: payload.sync,
+          },
+        };
+        saveAppState(next);
+        return next;
+      });
+    });
+    shortFeedChannelRef.current = controller;
+    return () => {
+      shortFeedChannelRef.current = null;
       controller.unsubscribe();
     };
   }, [spaceId]);
@@ -711,6 +854,35 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [persistLocalUpdate, runRemoteMutation],
   );
 
+  const toggleMemoryHeart = useCallback(
+    (id: string) => {
+      const target = stateRef.current.memories.find((m) => m.id === id);
+      if (!target) return;
+
+      const currentLiked = target.likedBy ?? [];
+      const wasLiked = currentLiked.includes(activePersona);
+      const nextLiked = wasLiked
+        ? currentLiked.filter((p) => p !== activePersona)
+        : [...currentLiked, activePersona];
+
+      persistLocalUpdate((prev) => ({
+        ...prev,
+        memories: prev.memories.map((m) => (m.id === id ? { ...m, likedBy: nextLiked } : m)),
+      }));
+
+      runRemoteMutation((sid, hash) => toggleMemoryHeartDb(sid, hash, id, nextLiked));
+
+      if (!wasLiked) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} vừa thả tim một kỷ niệm`,
+          body: buildPushSnippet(target.title),
+          tag: `memory-heart-${id}`,
+        });
+      }
+    },
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
   const updateMemory = useCallback(
     (
       id: string,
@@ -829,14 +1001,18 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             a.time.localeCompare(b.time),
           ),
         }),
-        `Đã đặt nhắc nhở lúc ${reminder.time}!`,
+        reminder.repeatDaily
+          ? `Đã đặt nhắc nhở hằng ngày lúc ${reminder.time}!`
+          : `Đã đặt nhắc nhở ngày ${formatDisplayDate(reminder.targetDate)} lúc ${reminder.time}!`,
       );
 
       runRemoteMutation((sid, hash) => insertReminderDb(sid, hash, reminder));
       pushToPartner({
         title: `${getPartnerName(activePersona)} vừa đặt nhắc nhở lúc ${reminder.time}`,
         body: buildPushSnippet(
-          `${reminder.title}${reminder.repeatDaily ? ' (Lặp lại hằng ngày)' : ''}`,
+          `${reminder.title}${
+            reminder.repeatDaily ? ' (Lặp lại hằng ngày)' : ` (${formatDisplayDate(reminder.targetDate)})`
+          }`,
         ),
         tag: 'reminder-created',
       });
@@ -851,15 +1027,19 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
       const current = new Date();
       const nextEnabled = !target.enabled;
+      const todayLocal = getLocalDateKey(current);
+      const currentHHmm = getCurrentTimeHHmm(current);
+      const isTargetDateStillUpcoming =
+        target.targetDate > todayLocal ||
+        (target.targetDate === todayLocal && target.time > currentHHmm);
       const nextTargetDate =
-        nextEnabled && !target.repeatDaily
+        nextEnabled && !target.repeatDaily && !isTargetDateStillUpcoming
           ? resolveInitialTargetDate(target.time, current)
           : target.targetDate;
-      const todayLocal = getLocalDateKey(current);
       const shouldResetTriggered =
         nextEnabled &&
         target.lastTriggeredDate === todayLocal &&
-        target.time > getCurrentTimeHHmm(current);
+        target.time > currentHHmm;
 
       persistLocalUpdate(
         (prev) => ({
@@ -926,6 +1106,48 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         updateReminderDb(sid, hash, id, {
           repeatDaily: nextRepeat,
           targetDate: nextTargetDate,
+          ...(shouldResetTriggered ? { lastTriggeredDate: null } : {}),
+        }),
+      );
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const updateReminderDate = useCallback(
+    (id: string, nextDate: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+      const target = (stateRef.current.reminders ?? []).find((r) => r.id === id);
+      if (!target) return;
+
+      const current = new Date();
+      const todayLocal = getLocalDateKey(current);
+      const shouldResetTriggered =
+        nextDate > todayLocal ||
+        (nextDate === todayLocal && target.time > getCurrentTimeHHmm(current));
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          reminders: (prev.reminders ?? []).map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  repeatDaily: false,
+                  targetDate: nextDate,
+                  enabled: true,
+                  lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
+                }
+              : r,
+          ),
+        }),
+        `Đã đổi lịch nhắc sang ngày ${formatDisplayDate(nextDate)}.`,
+      );
+
+      runRemoteMutation((sid, hash) =>
+        updateReminderDb(sid, hash, id, {
+          repeatDaily: false,
+          targetDate: nextDate,
+          enabled: true,
           ...(shouldResetTriggered ? { lastTriggeredDate: null } : {}),
         }),
       );
@@ -1437,6 +1659,513 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     syncMusicToCloudIfUnlocked(nextMusic);
   }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
+  // Shared TikTok & Shorts Actions
+  const addShortClip = useCallback(
+    async (payload: { url: string; title?: string }): Promise<SharedShortClip> => {
+      const parsed = parseShortVideoUrl(payload.url);
+      if (!parsed) {
+        throw new Error(
+          'Link chưa hợp lệ. Hãy dán link TikTok (tiktok.com, vt.tiktok.com) hoặc YouTube Shorts.',
+        );
+      }
+
+      let videoId = parsed.videoId;
+      let resolvedUrl = parsed.normalizedUrl;
+      let autoTitle: string | undefined;
+
+      if (parsed.provider === 'tiktok' && parsed.needsRemoteResolve) {
+        const resolved = await resolveTikTokUrlDb(parsed.normalizedUrl);
+        videoId = resolved.videoId;
+        resolvedUrl = resolved.resolvedUrl ?? resolvedUrl;
+        autoTitle = resolved.title;
+      }
+
+      if (!videoId) {
+        throw new Error('Không tìm thấy ID video từ đường dẫn này.');
+      }
+
+      if (youtubePlayer.isPlaying) {
+        youtubePlayer.pause();
+      }
+
+      const clip: SharedShortClip = {
+        id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        provider: parsed.provider,
+        videoId,
+        url: resolvedUrl,
+        title:
+          payload.title?.trim() ||
+          autoTitle ||
+          (parsed.provider === 'tiktok' ? `Clip TikTok (${videoId.slice(-6)})` : `YouTube Shorts (${videoId})`),
+        addedBy: activePersona,
+        likedBy: [],
+        createdAt: new Date().toISOString(),
+      };
+
+      const nextClips = [clip, ...(stateRef.current.music.shortClips ?? [])];
+      const nextSync: ShortFeedSyncState = {
+        activeClipId: clip.id,
+        updatedAtMs: Date.now(),
+        updatedBy: activePersona,
+        clientSessionId: CLIENT_WATCH_SESSION_ID,
+      };
+      const nextMusic: LoveAppState['music'] = {
+        ...stateRef.current.music,
+        shortClips: nextClips,
+        shortFeedSync: nextSync,
+      };
+
+      persistLocalUpdate(
+        (prev) => ({ ...prev, music: nextMusic }),
+        'Đã thêm clip mới vào danh sách lướt chung!',
+      );
+      syncMusicToCloudIfUnlocked(nextMusic);
+      shortFeedChannelRef.current
+        ?.broadcast({ clips: nextClips, sync: nextSync })
+        .catch(() => {});
+
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa gửi 1 clip ${parsed.provider === 'tiktok' ? 'TikTok' : 'Shorts'}`,
+        body: buildPushSnippet(`Cùng lướt ngay: ${clip.title}`),
+        tag: 'short-clip-added',
+      });
+
+      return clip;
+    },
+    [
+      activePersona,
+      getPartnerName,
+      persistLocalUpdate,
+      pushToPartner,
+      syncMusicToCloudIfUnlocked,
+      youtubePlayer,
+    ],
+  );
+
+  const selectShortClip = useCallback(
+    (clipId: string) => {
+      const clips = stateRef.current.music.shortClips ?? [];
+      if (!clips.some((c) => c.id === clipId)) return;
+      if (youtubePlayer.isPlaying) {
+        youtubePlayer.pause();
+      }
+
+      const nextSync: ShortFeedSyncState = {
+        activeClipId: clipId,
+        updatedAtMs: Date.now(),
+        updatedBy: activePersona,
+        clientSessionId: CLIENT_WATCH_SESSION_ID,
+      };
+      const nextMusic: LoveAppState['music'] = {
+        ...stateRef.current.music,
+        shortFeedSync: nextSync,
+      };
+
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+      syncMusicToCloudIfUnlocked(nextMusic);
+      shortFeedChannelRef.current?.broadcast({ sync: nextSync }).catch(() => {});
+    },
+    [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked, youtubePlayer],
+  );
+
+  const toggleShortClipHeart = useCallback(
+    (clipId: string) => {
+      const clips = stateRef.current.music.shortClips ?? [];
+      const nextClips = clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const curr = c.likedBy ?? [];
+        const has = curr.includes(activePersona);
+        return {
+          ...c,
+          likedBy: has ? curr.filter((p) => p !== activePersona) : [...curr, activePersona],
+        };
+      });
+      const nextSync: ShortFeedSyncState = {
+        activeClipId: stateRef.current.music.shortFeedSync?.activeClipId ?? clipId,
+        updatedAtMs: Date.now(),
+        updatedBy: activePersona,
+        clientSessionId: CLIENT_WATCH_SESSION_ID,
+      };
+      const nextMusic: LoveAppState['music'] = {
+        ...stateRef.current.music,
+        shortClips: nextClips,
+        shortFeedSync: nextSync,
+      };
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
+      syncMusicToCloudIfUnlocked(nextMusic);
+      shortFeedChannelRef.current
+        ?.broadcast({ clips: nextClips, sync: nextSync })
+        .catch(() => {});
+    },
+    [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked],
+  );
+
+  const deleteShortClip = useCallback(
+    (clipId: string) => {
+      const nextClips = (stateRef.current.music.shortClips ?? []).filter((c) => c.id !== clipId);
+      const nextActiveId =
+        stateRef.current.music.shortFeedSync?.activeClipId === clipId
+          ? (nextClips[0]?.id ?? '')
+          : (stateRef.current.music.shortFeedSync?.activeClipId ?? '');
+      const nextSync: ShortFeedSyncState = {
+        activeClipId: nextActiveId,
+        updatedAtMs: Date.now(),
+        updatedBy: activePersona,
+        clientSessionId: CLIENT_WATCH_SESSION_ID,
+      };
+      const nextMusic: LoveAppState['music'] = {
+        ...stateRef.current.music,
+        shortClips: nextClips,
+        shortFeedSync: nextActiveId ? nextSync : undefined,
+      };
+      persistLocalUpdate(
+        (prev) => ({ ...prev, music: nextMusic }),
+        'Đã xoá clip khỏi hàng chờ.',
+      );
+      syncMusicToCloudIfUnlocked(nextMusic);
+      if (nextActiveId) {
+        shortFeedChannelRef.current
+          ?.broadcast({ clips: nextClips, sync: nextSync })
+          .catch(() => {});
+      }
+    },
+    [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked],
+  );
+
+  // Realtime 2-Person Chat Lifecycle & Actions
+  useEffect(() => {
+    if (!spaceId || !isUnlocked || !passcodeHash || !isSupabaseConfigured()) return;
+    let active = true;
+    fetchChatMessagesDb(spaceId, passcodeHash).then((remoteMessages) => {
+      if (!active || remoteMessages === null) return;
+      setState((prev) => {
+        const next: LoveAppState = { ...prev, chatMessages: remoteMessages };
+        saveAppState(next);
+        return next;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [isUnlocked, passcodeHash, spaceId]);
+
+  useEffect(() => {
+    if (!spaceId || !isSupabaseConfigured()) return;
+    const controller = subscribeChatRealtime(
+      spaceId,
+      activePersona,
+      isChatOpenRef.current,
+      {
+        onPresenceChange: ({
+          onlinePersonas: nextOnline,
+          partnerInChat: inChat,
+          personaMoods: nextMoods,
+        }) => {
+          setOnlinePersonas(nextOnline);
+          setPartnerInChat(inChat);
+          setPersonaMoods((nextMoods ?? {}) as Partial<Record<PersonaId, CoupleMoodId>>);
+        },
+        onTyping: (persona, isTyping) => {
+          if (persona === activePersona) return;
+          if (typingClearTimerRef.current) {
+            window.clearTimeout(typingClearTimerRef.current);
+            typingClearTimerRef.current = null;
+          }
+          if (!isTyping) {
+            setPartnerTyping(null);
+            return;
+          }
+          setPartnerTyping(persona);
+          typingClearTimerRef.current = window.setTimeout(() => {
+            setPartnerTyping(null);
+          }, 3200);
+        },
+        onNudge: (persona, text) => {
+          if (persona === activePersona) return;
+          setNudgePulseAt(Date.now());
+          showToast(`${getPartnerName(persona)}: ${text}`, 'info');
+        },
+        onMessageSync: (evt) => {
+          setState((prev) => {
+            const list = prev.chatMessages ?? [];
+            let nextList = list;
+            if (evt.type === 'insert') {
+              nextList = mergeChatMessage(list, evt.message);
+            } else if (evt.type === 'react') {
+              nextList = list.map((m) =>
+                m.id === evt.messageId ? { ...m, reactions: evt.reactions } : m,
+              );
+            } else if (evt.type === 'read') {
+              nextList = list.map((m) =>
+                m.sender === evt.partnerSender && !m.readAt ? { ...m, readAt: evt.readAtIso } : m,
+              );
+            } else if (evt.type === 'delete') {
+              nextList = list.filter((m) => m.id !== evt.messageId);
+            }
+            const next: LoveAppState = { ...prev, chatMessages: nextList };
+            saveAppState(next);
+            return next;
+          });
+        },
+      },
+      myChatMoodRef.current,
+    );
+    chatRealtimeRef.current = controller;
+    return () => {
+      if (typingClearTimerRef.current) {
+        window.clearTimeout(typingClearTimerRef.current);
+        typingClearTimerRef.current = null;
+      }
+      chatRealtimeRef.current = null;
+      controller.unsubscribe();
+    };
+  }, [activePersona, getPartnerName, showToast, spaceId]);
+
+  const setChatViewportOpen = useCallback(
+    (open: boolean) => {
+      isChatOpenRef.current = open;
+      setIsChatOpen(open);
+      chatRealtimeRef.current
+        ?.updatePresence(activePersona, open, myChatMoodRef.current)
+        .catch(() => {});
+    },
+    [activePersona],
+  );
+
+  const setMyChatMood = useCallback(
+    (nextMood: CoupleMoodId | null) => {
+      setMyChatMoodState(nextMood);
+      myChatMoodRef.current = nextMood;
+      try {
+        if (nextMood) {
+          localStorage.setItem(`ymn_chat_mood_${activePersona}`, nextMood);
+        } else {
+          localStorage.removeItem(`ymn_chat_mood_${activePersona}`);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      chatRealtimeRef.current
+        ?.updatePresence(activePersona, isChatOpenRef.current, nextMood)
+        .catch(() => {});
+    },
+    [activePersona],
+  );
+
+  useEffect(() => {
+    setChatViewportOpen(activePanel === 'chat');
+  }, [activePanel, setChatViewportOpen]);
+
+  const notifyChatTyping = useCallback(
+    (isTyping: boolean) => {
+      chatRealtimeRef.current?.sendTyping(activePersona, isTyping).catch(() => {});
+    },
+    [activePersona],
+  );
+
+  const markAllChatRead = useCallback(() => {
+    if (!isUnlocked) return;
+    const partnerSender: PersonaId = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
+    const hasUnread = (stateRef.current.chatMessages ?? []).some(
+      (m) => m.sender === partnerSender && !m.readAt,
+    );
+    if (!hasUnread) return;
+
+    const readAtIso = new Date().toISOString();
+    persistLocalUpdate((prev) => ({
+      ...prev,
+      chatMessages: (prev.chatMessages ?? []).map((m) =>
+        m.sender === partnerSender && !m.readAt ? { ...m, readAt: readAtIso } : m,
+      ),
+    }));
+    chatRealtimeRef.current
+      ?.sendMessageSync({ type: 'read', partnerSender, readAtIso })
+      .catch(() => {});
+    runRemoteMutation((sid, hash) => markChatMessagesReadDb(sid, hash, partnerSender, readAtIso));
+  }, [activePersona, isUnlocked, persistLocalUpdate, runRemoteMutation]);
+
+  useEffect(() => {
+    if (isChatOpen && isUnlocked) {
+      markAllChatRead();
+    }
+  }, [isChatOpen, isUnlocked, markAllChatRead, state.chatMessages]);
+
+  const sendChatMessage = useCallback(
+    async (payload: { content: string; replyToId?: string; imageFile?: File }) => {
+      const trimmed = payload.content.trim();
+      if (!trimmed && !payload.imageFile) return;
+
+      let mediaUrl: string | undefined;
+      let mediaPublicId: string | undefined;
+
+      if (payload.imageFile) {
+        if (!spaceId || !passcodeHash) {
+          throw new Error('Cần kết nối mạng và mở khóa mã bí mật để gửi ảnh trong chat.');
+        }
+        const uploaded = await uploadChatImageToCloudinary(spaceId, passcodeHash, payload.imageFile);
+        mediaUrl = uploaded.publicUrl;
+        mediaPublicId = uploaded.publicId;
+      }
+
+      const message: ChatMessage = {
+        id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: activePersona,
+        messageType: mediaUrl ? 'image' : 'text',
+        content: trimmed,
+        mediaUrl,
+        mediaPublicId,
+        replyToId: payload.replyToId,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate((prev) => ({
+        ...prev,
+        chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+      }));
+
+      chatRealtimeRef.current?.sendTyping(activePersona, false).catch(() => {});
+      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+      runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
+
+      if (!partnerInChat) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} nhắn tin cho bạn`,
+          body: buildPushSnippet(getChatMessagePreview(message)),
+          tag: 'love-chat-message',
+        });
+      }
+    },
+    [
+      activePersona,
+      getPartnerName,
+      partnerInChat,
+      passcodeHash,
+      persistLocalUpdate,
+      pushToPartner,
+      runRemoteMutation,
+      spaceId,
+    ],
+  );
+
+  const sendChatCard = useCallback(
+    async (card: ChatCardPayload) => {
+      const encoded = encodeChatCardContent(card);
+      const message: ChatMessage = {
+        id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: activePersona,
+        messageType: 'text',
+        content: encoded,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate((prev) => ({
+        ...prev,
+        chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+      }));
+
+      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+      runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
+
+      if (!partnerInChat) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} đã gửi thẻ tương tác`,
+          body: buildPushSnippet(getChatMessagePreview(message)),
+          tag: 'love-chat-card',
+        });
+      }
+    },
+    [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
+  const sendChatNudge = useCallback(
+    (text = 'Nhớ bạn quá 💕') => {
+      const message: ChatMessage = {
+        id: `nudge-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        sender: activePersona,
+        messageType: 'nudge',
+        content: text,
+        createdAt: new Date().toISOString(),
+      };
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+        }),
+        'Đã gửi tín hiệu yêu thương!',
+      );
+      setNudgePulseAt(Date.now());
+      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+      chatRealtimeRef.current?.sendNudge(activePersona, text).catch(() => {});
+      runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
+
+      if (!partnerInChat) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} vừa gửi tín hiệu nhớ bạn`,
+          body: buildPushSnippet(text),
+          tag: 'love-chat-nudge',
+        });
+      }
+    },
+    [
+      activePersona,
+      getPartnerName,
+      partnerInChat,
+      persistLocalUpdate,
+      pushToPartner,
+      runRemoteMutation,
+    ],
+  );
+
+  const toggleMessageReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
+      if (!target) return;
+      const nextReactions = toggleChatReaction(target.reactions, activePersona, emoji);
+
+      persistLocalUpdate((prev) => ({
+        ...prev,
+        chatMessages: (prev.chatMessages ?? []).map((m) =>
+          m.id === messageId ? { ...m, reactions: nextReactions } : m,
+        ),
+      }));
+      chatRealtimeRef.current
+        ?.sendMessageSync({ type: 'react', messageId, reactions: nextReactions })
+        .catch(() => {});
+      runRemoteMutation((sid, hash) =>
+        updateChatMessageReactionsDb(sid, hash, messageId, nextReactions),
+      );
+    },
+    [activePersona, persistLocalUpdate, runRemoteMutation],
+  );
+
+  const deleteChatMessage = useCallback(
+    (messageId: string) => {
+      const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          chatMessages: (prev.chatMessages ?? []).filter((m) => m.id !== messageId),
+        }),
+        'Đã thu hồi tin nhắn.',
+      );
+      chatRealtimeRef.current?.sendMessageSync({ type: 'delete', messageId }).catch(() => {});
+      runRemoteMutation(async (sid, hash) => {
+        await deleteChatMessageDb(sid, hash, messageId);
+        if (target?.mediaPublicId) {
+          await deleteAlbumStorageFilesDb(sid, hash, [`image:${target.mediaPublicId}`]);
+        }
+      });
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const chatMessages = useMemo(() => state.chatMessages ?? [], [state.chatMessages]);
+  const unreadChatCount = useMemo(
+    () => (isUnlocked ? countUnreadChatMessages(chatMessages, activePersona) : 0),
+    [activePersona, chatMessages, isUnlocked],
+  );
+
   // Theme Customizer
   const effectiveTheme = previewTheme ?? state.theme;
 
@@ -1609,7 +2338,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         now,
         todayKey,
         activePanel,
+        activeSubTab,
         setActivePanel,
+        openFeaturePanel,
         storageUsage,
         toast,
         showToast,
@@ -1624,12 +2355,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         updateCareTemplates,
         addMemory,
         updateMemory,
+        toggleMemoryHeart,
         deleteMemory,
         addLoveJarSlip,
         deleteLoveJarSlip,
         addReminder,
         toggleReminderEnabled,
         toggleReminderRepeat,
+        updateReminderDate,
         deleteReminder,
         addWheelOption,
         toggleWheelOptionActive,
@@ -1651,6 +2384,30 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         watchParty: state.music.watchParty,
         syncWatchPartyState,
         clearWatchParty,
+        shortClips: state.music.shortClips ?? [],
+        shortFeedSync: state.music.shortFeedSync,
+        addShortClip,
+        selectShortClip,
+        toggleShortClipHeart,
+        deleteShortClip,
+        chatMessages,
+        unreadChatCount,
+        onlinePersonas,
+        partnerInChat,
+        partnerTyping,
+        myChatMood,
+        partnerChatMood:
+          personaMoods[activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy'] ?? null,
+        nudgePulseAt,
+        setMyChatMood,
+        sendChatMessage,
+        sendChatCard,
+        sendChatNudge,
+        toggleMessageReaction,
+        deleteChatMessage,
+        markAllChatRead,
+        notifyChatTyping,
+        setChatViewportOpen,
         effectiveTheme,
         selectTheme,
         setCustomBackground,

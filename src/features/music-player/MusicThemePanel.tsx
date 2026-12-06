@@ -15,12 +15,13 @@ import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { extractYouTubeId } from '../../services/youtubeParser';
+import { ShortFeedTab } from './ShortFeedTab';
 import { WatchPartyTab } from './WatchPartyTab';
 
 export interface MusicThemePanelProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
-  readonly initialTab?: 'music' | 'movie';
+  readonly initialTab?: 'music' | 'movie' | 'shorts';
 }
 
 export function MusicThemePanel({ isOpen, onClose, initialTab }: MusicThemePanelProps) {
@@ -37,12 +38,12 @@ export function MusicThemePanel({ isOpen, onClose, initialTab }: MusicThemePanel
     setYoutubeVolume,
     toggleLoop,
     watchParty,
+    shortFeedSync,
     showToast,
   } = useLoveApp();
 
-  const [tab, setTab] = useState<'music' | 'movie'>(initialTab ?? 'music');
+  const [tab, setTab] = useState<'music' | 'movie' | 'shorts'>(initialTab ?? 'music');
   const [urlInput, setUrlInput] = useState('');
-  const [titleInput, setTitleInput] = useState('');
   const [saveToList, setSaveToList] = useState(true);
 
   useEffect(() => {
@@ -55,46 +56,51 @@ export function MusicThemePanel({ isOpen, onClose, initialTab }: MusicThemePanel
     e.preventDefault();
     const videoId = extractYouTubeId(urlInput);
     if (!videoId) {
-      showToast('Link YouTube chưa hợp lệ. Hãy thử dán link watch?v=..., youtu.be/... hoặc shorts/...', 'error');
+      showToast('Link YouTube chưa hợp lệ. Hãy kiểm tra lại đường dẫn nhé!', 'error');
       return;
     }
 
     if (saveToList && !isUnlocked) {
-      addAndPlayYouTubeTrack(titleInput || 'Bài hát YouTube', videoId, urlInput.trim(), false);
+      addAndPlayYouTubeTrack('Bài hát YouTube', videoId, urlInput.trim(), false);
       setUrlInput('');
-      setTitleInput('');
       return;
     }
 
-    addAndPlayYouTubeTrack(titleInput || `Nhạc yêu thích (${videoId})`, videoId, urlInput.trim(), saveToList);
+    addAndPlayYouTubeTrack(`Nhạc yêu thích (${videoId})`, videoId, urlInput.trim(), saveToList);
     setUrlInput('');
-    setTitleInput('');
   };
 
   return (
     <GlassModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Âm nhạc & Rạp phim"
-      subtitle="Nghe nhạc YouTube yêu thích hoặc xem phim đồng bộ cùng thời điểm"
+      title="Giải trí cùng nhau"
+      subtitle="Nghe nhạc YouTube, xem phim đồng bộ và lướt TikTok & Shorts cùng lúc"
       headerExtra={
-        <div className="flex rounded-full border border-white/15 bg-black/25 p-1">
+        <div className="flex flex-wrap rounded-full border border-white/15 bg-black/25 p-1">
           {(
             [
               { id: 'music', label: 'Nghe nhạc' },
               { id: 'movie', label: 'Xem phim' },
+              { id: 'shorts', label: 'TikTok & Shorts' },
             ] as const
           ).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium transition ${
+              className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-medium transition ${
                 tab === item.id ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
               }`}
             >
               {item.label}
               {item.id === 'movie' && watchParty && (
+                <span
+                  aria-hidden="true"
+                  className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle"
+                />
+              )}
+              {item.id === 'shorts' && shortFeedSync && (
                 <span
                   aria-hidden="true"
                   className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 align-middle"
@@ -107,6 +113,8 @@ export function MusicThemePanel({ isOpen, onClose, initialTab }: MusicThemePanel
     >
       {tab === 'movie' ? (
         <WatchPartyTab />
+      ) : tab === 'shorts' ? (
+        <ShortFeedTab />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* YouTube Player Card */}
@@ -209,7 +217,7 @@ export function MusicThemePanel({ isOpen, onClose, initialTab }: MusicThemePanel
             {/* Paste YouTube URL */}
             <form onSubmit={handlePlayUrl} className="mt-4 space-y-2 border-t border-white/10 pt-4">
               <label className="block text-xs text-on-surface-variant">
-                Dán link YouTube bất kỳ (`watch?v=...`, `youtu.be/...`, `shorts/...`)
+                Dán link YouTube bất kỳ
               </label>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <div className="relative flex-1">
@@ -230,14 +238,7 @@ export function MusicThemePanel({ isOpen, onClose, initialTab }: MusicThemePanel
                   <span>Phát ngay</span>
                 </button>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <input
-                  type="text"
-                  value={titleInput}
-                  onChange={(e) => setTitleInput(e.target.value)}
-                  placeholder="Tên bài hát (tùy chọn)..."
-                  className="min-h-[34px] flex-1 rounded-lg border border-white/10 bg-black/25 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none"
-                />
+              <div className="flex items-center justify-end">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-on-surface-variant">
                   <input
                     type="checkbox"

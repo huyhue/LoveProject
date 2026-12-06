@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
   Calendar,
+  Cloud,
   Download,
   Flag,
   HardDrive,
   Heart,
   Plus,
+  RefreshCw,
   RotateCcw,
   Share,
   Smartphone,
@@ -19,8 +21,10 @@ import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
+import { formatStorageSize, getAlbumCloudinaryUsage } from '../../services/albumMediaService';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
 import { exportBackupJson, parseBackupJson } from '../../services/storageService';
+import { CloudinaryUsageStats, fetchCloudinaryUsageDb } from '../../services/supabaseRepository';
 
 export interface SettingsModalProps {
   readonly isOpen: boolean;
@@ -31,6 +35,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const { isUnlocked, requireWriteAccess } = useAuthGate();
   const {
     state,
+    spaceId,
     syncStatus,
     storageUsage,
     addCustomMilestone,
@@ -43,6 +48,44 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [msTitle, setMsTitle] = useState('');
   const [msDate, setMsDate] = useState(() => getLocalDateKey());
   const [msRepeat, setMsRepeat] = useState(true);
+  const [cloudUsage, setCloudUsage] = useState<CloudinaryUsageStats | null>(null);
+  const [loadingCloudUsage, setLoadingCloudUsage] = useState(false);
+
+  const albumUsage = useMemo(
+    () => getAlbumCloudinaryUsage(state.albumMedia ?? [], cloudUsage?.storageLimitBytes),
+    [cloudUsage?.storageLimitBytes, state.albumMedia],
+  );
+
+  useEffect(() => {
+    if (!isOpen || !spaceId) return;
+    let cancelled = false;
+    setLoadingCloudUsage(true);
+    void fetchCloudinaryUsageDb(spaceId)
+      .then((res) => {
+        if (!cancelled) {
+          setCloudUsage(res);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingCloudUsage(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, spaceId]);
+
+  const refreshCloudUsage = async () => {
+    if (!spaceId || loadingCloudUsage) return;
+    setLoadingCloudUsage(true);
+    try {
+      const res = await fetchCloudinaryUsageDb(spaceId);
+      setCloudUsage(res);
+    } finally {
+      setLoadingCloudUsage(false);
+    }
+  };
 
   const { isStandalone, isIos, canNativePrompt, triggerInstall } = usePwaInstall();
   const {
@@ -255,6 +298,81 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             )}
           </div>
 
+          {/* Album & Cloudinary Cloud Storage Quota */}
+          <div className="space-y-2.5 border-t border-white/10 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-on-surface-variant">
+                <Cloud className="h-3.5 w-3.5 text-primary" />
+                <span>Lưu lượng Album trên Cloudinary</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums font-semibold text-tertiary">
+                  {formatStorageSize(albumUsage.totalBytes)} / {formatStorageSize(albumUsage.limitBytes)}{' '}
+                  ({albumUsage.percent}%)
+                </span>
+                {spaceId && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshCloudUsage()}
+                    disabled={loadingCloudUsage}
+                    title="Cập nhật dung lượng Cloudinary"
+                    aria-label="Cập nhật dung lượng Cloudinary"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-white/5 text-on-surface-variant transition hover:text-tertiary disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingCloudUsage ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  albumUsage.percent >= 80
+                    ? 'bg-error'
+                    : 'bg-gradient-to-r from-primary to-secondary'
+                }`}
+                style={{ width: `${albumUsage.barPercent}%` }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-tertiary">
+                  {albumUsage.imageCount} ảnh · {formatStorageSize(albumUsage.imageBytes)}
+                </span>
+                <span className="rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-tertiary">
+                  {albumUsage.videoCount} video · {formatStorageSize(albumUsage.videoBytes)}
+                </span>
+              </div>
+              <span className="tabular-nums text-secondary">
+                Còn trống {formatStorageSize(Math.max(0, albumUsage.limitBytes - albumUsage.totalBytes))}
+              </span>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-on-surface-variant">
+              {cloudUsage ? (
+                <>
+                  Tổng Cloudinary toàn tài khoản ({cloudUsage.plan}):{' '}
+                  <strong className="text-tertiary">
+                    {formatStorageSize(cloudUsage.storageUsageBytes)}
+                  </strong>{' '}
+                  / {formatStorageSize(cloudUsage.storageLimitBytes)} · Băng thông:{' '}
+                  {formatStorageSize(cloudUsage.bandwidthUsageBytes)} · Credits:{' '}
+                  {cloudUsage.creditsUsage.toFixed(2)}/{cloudUsage.creditsLimit}
+                </>
+              ) : (
+                <>
+                  Tổng dung lượng gói Cloudinary cho Album &amp; media:{' '}
+                  <strong className="text-tertiary">
+                    {formatStorageSize(albumUsage.limitBytes)}
+                  </strong>
+                  .
+                </>
+              )}
+            </p>
+          </div>
+
           <div className="flex flex-wrap gap-2.5 pt-1">
             <button
               type="button"
@@ -390,11 +508,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                       : 'Chưa bật'}
             </span>
           </div>
-
-          <p className="text-xs leading-relaxed text-on-surface-variant">
-            Nhận thông báo khi người thương gửi lời nhắn, hoàn thành chăm sóc, đăng khoảnh khắc mới,
-            đổi ảnh nền, thả giấy Love Jar hoặc bắt đầu nghe một bài nhạc.
-          </p>
 
           {needsIosHomeScreen ? (
             <div className="rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed text-on-surface">

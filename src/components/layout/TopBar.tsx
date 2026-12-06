@@ -1,4 +1,13 @@
-import { CloudOff, Eye, Heart, Lock, LockOpen, RefreshCw, Settings } from 'lucide-react';
+import {
+  CloudOff,
+  Eye,
+  Heart,
+  Lock,
+  LockOpen,
+  MessageCircleHeart,
+  RefreshCw,
+  Settings,
+} from 'lucide-react';
 import { SyncStatus } from '../../context/LoveAppContext';
 import { PersonaId } from '../../types/app';
 
@@ -8,9 +17,11 @@ export interface TopBarProps {
   readonly isUnlocked: boolean;
   readonly syncStatus?: SyncStatus;
   readonly activePersona: PersonaId;
-  readonly onSwitchPersona: (persona: PersonaId) => void;
+  readonly unreadChatCount?: number;
+  readonly isPartnerOnline?: boolean;
   readonly onOpenUnlock: () => void;
   readonly onLock: () => void;
+  readonly onOpenChat?: () => void;
   readonly onOpenSettings: () => void;
 }
 
@@ -20,9 +31,11 @@ export function TopBar({
   isUnlocked,
   syncStatus = 'synced',
   activePersona,
-  onSwitchPersona,
+  unreadChatCount = 0,
+  isPartnerOnline = false,
   onOpenUnlock,
   onLock,
+  onOpenChat,
   onOpenSettings,
 }: TopBarProps) {
   return (
@@ -113,34 +126,18 @@ export function TopBar({
             </>
           ) : (
             <>
-              <div
-                className="flex items-center rounded-full border border-white/15 bg-black/25 p-0.5"
-                role="group"
-                aria-label="Chọn người đang viết"
+              <span
+                aria-label={`Đang đăng nhập: ${activePersona === 'gia_huy' ? partnerAName : partnerBName}`}
+                title="Vai trò đã chọn khi đăng nhập (bấm Khóa lại nếu muốn đổi người)"
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold shadow-sm sm:min-h-[36px] sm:px-3.5 sm:text-xs ${
+                  activePersona === 'gia_huy'
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-secondary text-on-secondary'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => onSwitchPersona('gia_huy')}
-                  className={`min-h-[32px] rounded-full px-2 py-1 text-[11px] font-medium transition sm:min-h-[34px] sm:px-3 sm:text-xs ${
-                    activePersona === 'gia_huy'
-                      ? 'bg-primary text-on-primary shadow-sm'
-                      : 'text-on-surface-variant hover:text-tertiary'
-                  }`}
-                >
-                  {partnerAName}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchPersona('thanh_yen')}
-                  className={`min-h-[32px] rounded-full px-2 py-1 text-[11px] font-medium transition sm:min-h-[34px] sm:px-3 sm:text-xs ${
-                    activePersona === 'thanh_yen'
-                      ? 'bg-secondary text-on-secondary shadow-sm'
-                      : 'text-on-surface-variant hover:text-tertiary'
-                  }`}
-                >
-                  {partnerBName}
-                </button>
-              </div>
+                <Heart className="h-3 w-3 fill-current" />
+                <span>{activePersona === 'gia_huy' ? partnerAName : partnerBName}</span>
+              </span>
               <button
                 type="button"
                 onClick={onLock}
@@ -151,6 +148,30 @@ export function TopBar({
                 <span className="hidden sm:inline">Khóa lại</span>
               </button>
             </>
+          )}
+
+          {onOpenChat && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              aria-label="Mở trò chuyện riêng"
+              title="Trò chuyện riêng"
+              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/10 text-on-surface transition hover:bg-white/20 active:scale-95"
+            >
+              <MessageCircleHeart className="h-4 w-4 text-primary" />
+              {unreadChatCount > 0 ? (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow">
+                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                </span>
+              ) : (
+                isPartnerOnline && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 right-1 h-2 w-2 rounded-full border border-[#24151b] bg-emerald-400"
+                  />
+                )
+              )}
+            </button>
           )}
 
           <button

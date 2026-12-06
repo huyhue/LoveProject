@@ -22,7 +22,6 @@ interface AuthGateContextValue {
   isPasscodeModalOpen: boolean;
   openPasscodeModal: () => void;
   closePasscodeModal: () => void;
-  switchPersona: (persona: PersonaId) => void;
   unlockWithPasscode: (
     passcode: string,
     storedHash: string,
@@ -130,21 +129,6 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
     return () => window.clearTimeout(timer);
   }, [expiresAt, isUnlocked, lock]);
 
-  const switchPersona = useCallback(
-    (persona: PersonaId) => {
-      setActivePersona(persona);
-      if (isUnlocked && passcodeHash && expiresAt && expiresAt > Date.now()) {
-        writeAuthSession({
-          unlocked: true,
-          passcodeHash,
-          persona,
-          expiresAt,
-        });
-      }
-    },
-    [expiresAt, isUnlocked, passcodeHash],
-  );
-
   const updateSessionPasscodeHash = useCallback(
     (newHash: string) => {
       setPasscodeHash(newHash);
@@ -229,7 +213,6 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
         isPasscodeModalOpen,
         openPasscodeModal,
         closePasscodeModal,
-        switchPersona,
         unlockWithPasscode,
         updateSessionPasscodeHash,
         lock,

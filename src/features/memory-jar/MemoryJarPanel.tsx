@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookHeart,
   Expand,
@@ -30,6 +30,7 @@ import { MemoryMapTab } from './MemoryMapTab';
 export interface MemoryJarPanelProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
+  readonly initialTab?: 'memories' | 'love_jar';
 }
 
 const MEMORY_TAGS: { id: MemoryTag; label: string }[] = [
@@ -52,13 +53,14 @@ const DEFAULT_LOCATION: LocationValue = {
   lng: 106.7009,
 };
 
-export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
-  const { requireWriteAccess } = useAuthGate();
+export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelProps) {
+  const { activePersona, requireWriteAccess } = useAuthGate();
   const {
     state,
     getPartnerName,
     addMemory,
     updateMemory,
+    toggleMemoryHeart,
     deleteMemory,
     addLoveJarSlip,
     deleteLoveJarSlip,
@@ -66,10 +68,17 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
     showToast,
   } = useLoveApp();
 
-  const [tab, setTab] = useState<'memories' | 'love_jar'>('memories');
+  const [tab, setTab] = useState<'memories' | 'love_jar'>(initialTab ?? 'memories');
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab, isOpen]);
   const [memoryView, setMemoryView] = useState<'list' | 'map'>('list');
   const [focusedMapMemoryId, setFocusedMapMemoryId] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<MemoryTag | 'all'>('all');
+  const [onlyLiked, setOnlyLiked] = useState(false);
 
   const [showMemoryForm, setShowMemoryForm] = useState(false);
   const [memTitle, setMemTitle] = useState('');
@@ -98,10 +107,19 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
   const [newSlipCategory, setNewSlipCategory] = useState<LoveJarCategory>('reason');
   const [newSlipContent, setNewSlipContent] = useState('');
 
+  const likedCount = useMemo(
+    () => state.memories.filter((m) => (m.likedBy?.length ?? 0) > 0).length,
+    [state.memories],
+  );
+
   const filteredMemories = useMemo(() => {
     const sorted = [...state.memories].sort((a, b) => b.date.localeCompare(a.date));
-    return tagFilter === 'all' ? sorted : sorted.filter((m) => m.tag === tagFilter);
-  }, [state.memories, tagFilter]);
+    return sorted.filter((m) => {
+      if (tagFilter !== 'all' && m.tag !== tagFilter) return false;
+      if (onlyLiked && (m.likedBy?.length ?? 0) === 0) return false;
+      return true;
+    });
+  }, [onlyLiked, state.memories, tagFilter]);
 
   const mappedCount = useMemo(
     () => filteredMemories.filter((m) => typeof m.lat === 'number' && typeof m.lng === 'number').length,
@@ -406,6 +424,20 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                     {t.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setOnlyLiked((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                    onlyLiked
+                      ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/50'
+                      : 'border border-white/10 bg-white/5 text-on-surface-variant hover:text-tertiary'
+                  }`}
+                >
+                  <Heart
+                    className={`h-3 w-3 ${onlyLiked ? 'fill-rose-400 text-rose-400' : 'text-rose-300'}`}
+                  />
+                  <span>Đã tim ({likedCount})</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-2">
@@ -637,35 +669,82 @@ export function MemoryJarPanel({ isOpen, onClose }: MemoryJarPanelProps) {
                               </p>
                             </div>
 
-                            <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
-                              {mem.imageBase64 && (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {(() => {
+                                  const likedBy = mem.likedBy ?? [];
+                                  const isLikedByMe = likedBy.includes(activePersona);
+                                  const likedNames =
+                                    likedBy.length >= 2
+                                      ? 'Cả hai đã tim'
+                                      : likedBy.length === 1
+                                        ? getPartnerName(likedBy[0])
+                                        : '';
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        requireWriteAccess(() => toggleMemoryHeart(mem.id))
+                                      }
+                                      aria-label={
+                                        isLikedByMe ? 'Bỏ tim kỷ niệm' : 'Thả tim kỷ niệm'
+                                      }
+                                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition active:scale-95 ${
+                                        isLikedByMe
+                                          ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                                          : 'border-white/15 bg-white/5 text-on-surface-variant hover:border-rose-400/40 hover:text-rose-200'
+                                      }`}
+                                    >
+                                      <Heart
+                                        className={`h-3.5 w-3.5 transition ${
+                                          likedBy.length > 0
+                                            ? 'fill-rose-400 text-rose-400'
+                                            : 'text-on-surface-variant'
+                                        }`}
+                                      />
+                                      <span className="tabular-nums">
+                                        {likedBy.length > 0 ? likedBy.length : 'Thả tim'}
+                                      </span>
+                                      {likedNames && (
+                                        <span className="hidden text-[11px] opacity-80 sm:inline">
+                                          · {likedNames}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })()}
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                {mem.imageBase64 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      requireWriteAccess(() => setCustomBackground(mem.imageBase64!))
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-secondary transition hover:bg-secondary/10"
+                                  >
+                                    <Image className="h-3.5 w-3.5" />
+                                    <span>Đặt làm nền</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    requireWriteAccess(() => setCustomBackground(mem.imageBase64!))
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-secondary transition hover:bg-secondary/10"
+                                  onClick={() => requireWriteAccess(() => startEditingMemory(mem))}
+                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-tertiary"
                                 >
-                                  <Image className="h-3.5 w-3.5" />
-                                  <span>Đặt làm nền</span>
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  <span>Sửa</span>
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => requireWriteAccess(() => startEditingMemory(mem))}
-                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-tertiary"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                <span>Sửa</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => requireWriteAccess(() => deleteMemory(mem.id))}
-                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-error"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Xóa</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => requireWriteAccess(() => deleteMemory(mem.id))}
+                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-on-surface-variant transition hover:text-error"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Xóa</span>
+                                </button>
+                              </div>
                             </div>
                           </>
                         )}

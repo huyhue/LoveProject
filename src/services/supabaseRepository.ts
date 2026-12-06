@@ -2,6 +2,9 @@ import {
   AlbumMediaItem,
   AlbumMediaType,
   CareTemplateItem,
+  ChatMessage,
+  ChatMessageType,
+  ChatReactions,
   CustomMilestone,
   DailyChecklistItem,
   DailyLoveNote,
@@ -14,6 +17,8 @@ import {
   MemoryPin,
   MusicConfig,
   PersonaId,
+  SharedShortClip,
+  ShortFeedSyncState,
   ThemeConfig,
   WatchPartyState,
   WheelCategory,
@@ -88,6 +93,7 @@ interface MemoryRow {
   place_name?: string | null;
   lat?: number | null;
   lng?: number | null;
+  liked_by?: PersonaId[] | null;
   created_at: string;
 }
 
@@ -147,6 +153,19 @@ interface AlbumMediaRow {
   duration_seconds: number | null;
   size_bytes: number | null;
   author: PersonaId;
+  created_at: string;
+}
+
+interface LoveChatRow {
+  id: string;
+  sender: PersonaId;
+  message_type: ChatMessageType;
+  content: string;
+  media_url: string | null;
+  media_public_id: string | null;
+  reply_to_id: string | null;
+  reactions: ChatReactions | null;
+  read_at: string | null;
   created_at: string;
 }
 
@@ -213,7 +232,7 @@ export async function fetchLoveSpaceFromSupabase(
     client
       .from('memories')
       .select(
-        'id, title, date, story, tag, author, image_data, extra_image_data, place_name, lat, lng, created_at',
+        'id, title, date, story, tag, author, image_data, extra_image_data, place_name, lat, lng, liked_by, created_at',
       )
       .eq('space_id', space.id)
       .order('date', { ascending: false }),
@@ -334,6 +353,7 @@ export async function fetchLoveSpaceFromSupabase(
         placeName: m.place_name ?? localMem?.placeName ?? fallbackMem?.placeName ?? undefined,
         lat: m.lat ?? localMem?.lat ?? fallbackMem?.lat ?? undefined,
         lng: m.lng ?? localMem?.lng ?? fallbackMem?.lng ?? undefined,
+        likedBy: Array.isArray(m.liked_by) ? m.liked_by : localMem?.likedBy,
         createdAt: m.created_at,
       };
     }),
@@ -633,6 +653,7 @@ export async function insertMemoryDb(
     place_name: memory.placeName ?? null,
     lat: memory.lat ?? null,
     lng: memory.lng ?? null,
+    liked_by: memory.likedBy ?? [],
   });
   if (error) {
     if (error.message.includes('column') || error.message.includes('schema cache')) {
@@ -693,6 +714,27 @@ export async function updateMemoryDb(
         .eq('space_id', spaceId)
         .eq('id', memoryId);
       if (retry.error) throw new Error(retry.error.message);
+      return;
+    }
+    throw new Error(error.message);
+  }
+}
+
+export async function toggleMemoryHeartDb(
+  spaceId: string,
+  passcodeHash: string,
+  memoryId: string,
+  likedBy: PersonaId[],
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('memories')
+    .update({ liked_by: likedBy })
+    .eq('space_id', spaceId)
+    .eq('id', memoryId);
+
+  if (error) {
+    if (error.message.includes('column') || error.message.includes('schema cache')) {
       return;
     }
     throw new Error(error.message);
@@ -971,6 +1013,11 @@ export function subscribeToSpaceChanges(
       { event: '*', schema: 'public', table: 'album_media', filter: `space_id=eq.${spaceId}` },
       scheduleRefresh,
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'love_chat_messages', filter: `space_id=eq.${spaceId}` },
+      scheduleRefresh,
+    )
     .subscribe();
 
   return () => {
@@ -1015,6 +1062,81 @@ export function subscribeAndBroadcastWatchParty(
     unsubscribe: () => {
       client.removeChannel(channel);
     },
+  };
+}
+
+export interface ShortFeedBroadcastPayload {
+  clips?: SharedShortClip[];
+  sync: ShortFeedSyncState;
+}
+
+export interface ShortFeedChannelController {
+  broadcast: (payload: ShortFeedBroadcastPayload) => Promise<void>;
+  unsubscribe: () => void;
+}
+
+export function subscribeAndBroadcastShortFeed(
+  spaceId: string,
+  onRemoteShortFeed: (payload: ShortFeedBroadcastPayload) => void,
+): ShortFeedChannelController {
+  const client = getRealtimeClient();
+  const channel = client.channel(`short-feed-${spaceId}`, {
+    config: {
+      broadcast: { self: false, ack: false },
+    },
+  });
+
+  channel
+    .on('broadcast', { event: 'short-feed' }, (msg) => {
+      const payload = msg?.payload as ShortFeedBroadcastPayload | undefined;
+      if (payload?.sync?.activeClipId) {
+        onRemoteShortFeed(payload);
+      }
+    })
+    .subscribe();
+
+  return {
+    broadcast: async (payload: ShortFeedBroadcastPayload) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'short-feed',
+        payload,
+      });
+    },
+    unsubscribe: () => {
+      client.removeChannel(channel);
+    },
+  };
+}
+
+export async function resolveTikTokUrlDb(url: string): Promise<{
+  videoId: string;
+  resolvedUrl?: string;
+  title?: string;
+}> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/resolve-tiktok`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+    },
+    body: JSON.stringify({ url }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    videoId?: string;
+    resolvedUrl?: string;
+    title?: string;
+    error?: string;
+  };
+  if (!response.ok || !data.videoId) {
+    throw new Error(data.error || `Không giải mã được link TikTok (${response.status})`);
+  }
+  return {
+    videoId: data.videoId,
+    resolvedUrl: data.resolvedUrl,
+    title: data.title,
   };
 }
 
@@ -1373,6 +1495,55 @@ export async function deleteAlbumStorageFilesDb(
   }
 }
 
+export interface CloudinaryUsageStats {
+  plan: string;
+  storageUsageBytes: number;
+  storageLimitBytes: number;
+  bandwidthUsageBytes: number;
+  creditsUsage: number;
+  creditsLimit: number;
+  resourcesCount: number;
+  lastUpdated: string | null;
+}
+
+export async function fetchCloudinaryUsageDb(
+  spaceId: string,
+): Promise<CloudinaryUsageStats | null> {
+  if (!spaceId) return null;
+  try {
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/album-media`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_ANON_KEY,
+      },
+      body: JSON.stringify({
+        action: 'usage',
+        spaceId,
+      }),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json().catch(() => ({}))) as Partial<CloudinaryUsageStats> & {
+      ok?: boolean;
+    };
+    if (!data.ok || typeof data.storageLimitBytes !== 'number') {
+      return null;
+    }
+    return {
+      plan: data.plan ?? 'Free',
+      storageUsageBytes: data.storageUsageBytes ?? 0,
+      storageLimitBytes: data.storageLimitBytes,
+      bandwidthUsageBytes: data.bandwidthUsageBytes ?? 0,
+      creditsUsage: data.creditsUsage ?? 0,
+      creditsLimit: data.creditsLimit ?? 25,
+      resourcesCount: data.resourcesCount ?? 0,
+      lastUpdated: data.lastUpdated ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function insertAlbumMediaDb(
   spaceId: string,
   passcodeHash: string,
@@ -1413,4 +1584,265 @@ export async function deleteAlbumMediaDb(
   if (error && !isMissingOptionalTableError(error.message, 'album_media')) {
     throw new Error(error.message);
   }
+}
+
+export async function fetchChatMessagesDb(
+  spaceId: string,
+  passcodeHash: string,
+  limit = 80,
+): Promise<ChatMessage[] | null> {
+  if (!passcodeHash) return null;
+  const client = getSupabaseClient(passcodeHash);
+  const { data, error } = await client
+    .from('love_chat_messages')
+    .select(
+      'id, sender, message_type, content, media_url, media_public_id, reply_to_id, reactions, read_at, created_at',
+    )
+    .eq('space_id', spaceId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    return null;
+  }
+
+  return ((data ?? []) as LoveChatRow[])
+    .map((row) => ({
+      id: row.id,
+      sender: row.sender,
+      messageType: row.message_type,
+      content: row.content,
+      mediaUrl: row.media_url ?? undefined,
+      mediaPublicId: row.media_public_id ?? undefined,
+      replyToId: row.reply_to_id ?? undefined,
+      reactions: row.reactions && typeof row.reactions === 'object' ? row.reactions : undefined,
+      readAt: row.read_at ?? undefined,
+      createdAt: row.created_at,
+    }))
+    .reverse();
+}
+
+export async function insertChatMessageDb(
+  spaceId: string,
+  passcodeHash: string,
+  message: ChatMessage,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client.from('love_chat_messages').insert({
+    id: message.id,
+    space_id: spaceId,
+    sender: message.sender,
+    message_type: message.messageType,
+    content: message.content,
+    media_url: message.mediaUrl ?? null,
+    media_public_id: message.mediaPublicId ?? null,
+    reply_to_id: message.replyToId ?? null,
+    reactions: message.reactions ?? {},
+    read_at: message.readAt ?? null,
+    created_at: message.createdAt,
+  });
+  if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateChatMessageReactionsDb(
+  spaceId: string,
+  passcodeHash: string,
+  messageId: string,
+  reactions: ChatReactions,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_chat_messages')
+    .update({ reactions })
+    .eq('space_id', spaceId)
+    .eq('id', messageId);
+  if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function markChatMessagesReadDb(
+  spaceId: string,
+  passcodeHash: string,
+  partnerSender: PersonaId,
+  readAtIso: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_chat_messages')
+    .update({ read_at: readAtIso })
+    .eq('space_id', spaceId)
+    .eq('sender', partnerSender)
+    .is('read_at', null);
+  if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteChatMessageDb(
+  spaceId: string,
+  passcodeHash: string,
+  messageId: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_chat_messages')
+    .delete()
+    .eq('space_id', spaceId)
+    .eq('id', messageId);
+  if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
+    throw new Error(error.message);
+  }
+}
+
+export type ChatBroadcastSyncEvent =
+  | { type: 'insert'; message: ChatMessage }
+  | { type: 'react'; messageId: string; reactions: ChatReactions }
+  | { type: 'read'; partnerSender: PersonaId; readAtIso: string }
+  | { type: 'delete'; messageId: string };
+
+export interface ChatPresenceSummary {
+  onlinePersonas: PersonaId[];
+  partnerInChat: boolean;
+  personaMoods: Partial<Record<PersonaId, string>>;
+}
+
+export interface ChatRealtimeController {
+  updatePresence: (persona: PersonaId, inChatOpen: boolean, mood?: string | null) => Promise<void>;
+  sendTyping: (persona: PersonaId, isTyping: boolean) => Promise<void>;
+  sendNudge: (persona: PersonaId, text: string) => Promise<void>;
+  sendMessageSync: (event: ChatBroadcastSyncEvent) => Promise<void>;
+  unsubscribe: () => void;
+}
+
+export function subscribeChatRealtime(
+  spaceId: string,
+  initialPersona: PersonaId,
+  initialInChatOpen: boolean,
+  callbacks: {
+    onPresenceChange: (summary: ChatPresenceSummary) => void;
+    onTyping: (persona: PersonaId, isTyping: boolean) => void;
+    onNudge: (persona: PersonaId, text: string) => void;
+    onMessageSync: (event: ChatBroadcastSyncEvent) => void;
+  },
+  initialMood?: string | null,
+): ChatRealtimeController {
+  const client = getRealtimeClient();
+  let currentPersona = initialPersona;
+  let currentInChatOpen = initialInChatOpen;
+  let currentMood: string | null = initialMood ?? null;
+
+  const channel = client.channel(`love-chat-${spaceId}`, {
+    config: {
+      broadcast: { self: false, ack: false },
+      presence: { key: initialPersona },
+    },
+  });
+
+  const emitPresence = () => {
+    const rawState = channel.presenceState() as Record<
+      string,
+      Array<{ persona?: PersonaId; inChatOpen?: boolean; mood?: string | null }>
+    >;
+    const onlineSet = new Set<PersonaId>();
+    const personaMoods: Partial<Record<PersonaId, string>> = {};
+    let partnerInChat = false;
+
+    Object.entries(rawState).forEach(([key, entries]) => {
+      const list = Array.isArray(entries) ? entries : [];
+      list.forEach((entry) => {
+        const p = entry.persona ?? (key === 'gia_huy' || key === 'thanh_yen' ? key : null);
+        if (p) {
+          onlineSet.add(p);
+          if (typeof entry.mood === 'string' && entry.mood) {
+            personaMoods[p] = entry.mood;
+          }
+          if (p !== currentPersona && entry.inChatOpen) {
+            partnerInChat = true;
+          }
+        }
+      });
+    });
+
+    callbacks.onPresenceChange({
+      onlinePersonas: Array.from(onlineSet),
+      partnerInChat,
+      personaMoods,
+    });
+  };
+
+  channel
+    .on('presence', { event: 'sync' }, emitPresence)
+    .on('presence', { event: 'join' }, emitPresence)
+    .on('presence', { event: 'leave' }, emitPresence)
+    .on('broadcast', { event: 'typing' }, (msg) => {
+      const p = msg?.payload as { persona?: PersonaId; isTyping?: boolean } | undefined;
+      if (p?.persona) {
+        callbacks.onTyping(p.persona, Boolean(p.isTyping));
+      }
+    })
+    .on('broadcast', { event: 'nudge' }, (msg) => {
+      const p = msg?.payload as { persona?: PersonaId; text?: string } | undefined;
+      if (p?.persona && p.text) {
+        callbacks.onNudge(p.persona, p.text);
+      }
+    })
+    .on('broadcast', { event: 'message_sync' }, (msg) => {
+      const evt = msg?.payload as ChatBroadcastSyncEvent | undefined;
+      if (evt && evt.type) {
+        callbacks.onMessageSync(evt);
+      }
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        void channel.track({
+          persona: initialPersona,
+          inChatOpen: currentInChatOpen,
+          mood: currentMood,
+          onlineAt: Date.now(),
+        });
+      }
+    });
+
+  return {
+    updatePresence: async (persona, inChatOpen, mood) => {
+      currentPersona = persona;
+      currentInChatOpen = inChatOpen;
+      if (mood !== undefined) {
+        currentMood = mood;
+      }
+      await channel.track({
+        persona,
+        inChatOpen,
+        mood: currentMood,
+        onlineAt: Date.now(),
+      });
+    },
+    sendTyping: async (persona, isTyping) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { persona, isTyping },
+      });
+    },
+    sendNudge: async (persona, text) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'nudge',
+        payload: { persona, text },
+      });
+    },
+    sendMessageSync: async (event) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'message_sync',
+        payload: event,
+      });
+    },
+    unsubscribe: () => {
+      client.removeChannel(channel);
+    },
+  };
 }

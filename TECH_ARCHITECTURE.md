@@ -283,6 +283,14 @@ Vì trình duyệt giới hạn `localStorage` trong khoảng **~5MB** (tùy tr�
 - **Rạp phim chung YouTube đồng bộ 2 máy & Tối ưu điều hướng (`watchPartyService.ts` · `SpaceAlbumModal.tsx` · `FloatingDock.tsx`):**
   - Tách 2 cửa sổ chuyên biệt (`music_watch` với tab `Nghe nhạc | Xem phim`, và `space_album` với tab `Giao diện nền | Album`), giúp `FloatingDock` không trùng nút và thanh điều hướng mobile gọn còn 1 tầng 5 nút (`grid-cols-5`).
   - Sử dụng kênh Supabase Realtime Broadcast (`watch-party-{spaceId}`, `self: false`) để truyền ngay trạng thái `WatchPartyState` (`videoId`, `isPlaying`, `baseTimeSeconds`, `updatedAtMs`, `clientSessionId`) giữa hai máy trong ~50–150ms, đồng thời lưu bền vững vào `couple_spaces.music_config.watchParty` và hiển thị Live Banner ngoài `CenterpieceCounter` để vào xem chỉ với 1 chạm.
+- **Chat Realtime riêng tư 2 người (`chatService.ts` · `ChatDrawer.tsx` · `ChatThreadView.tsx`):**
+  - Sử dụng kênh Supabase Realtime `love-chat-{spaceId}` (`Presence` theo dõi online/đang mở chat & `Broadcast` cho `typing`, `nudge` tim bay và đồng bộ tức thì) kết hợp bảng `public.love_chat_messages` (bảo vệ cả `SELECT` lẫn ghi bằng `RLS is_space_unlocked`) + Web Push tự động khi đối phương không mở khung chat.
+  - Dùng chung `ChatThreadView` cho cả ngăn trượt `ChatDrawer` (mở từ `TopBar`) và chế độ mini-chat bên cạnh khung video trong `WatchPartyTab`, gửi ảnh nén qua Cloudinary sẵn có.
+- **Thả tim Kỷ niệm (`MemoryJarPanel.tsx` · `toggleMemoryHeartDb`):**
+  - Lưu danh sách `PersonaId[]` đã thả tim vào `MemoryItem.likedBy` (cột `memories.liked_by TEXT[]` trong `20261206_add_memory_hearts.sql`, tự động fallback về cache cục bộ nếu chưa chạy migration), kèm nút lọc `Đã tim` và thông báo Web Push khi đối phương vừa thả tim một kỷ niệm.
+- **Cùng lướt TikTok & YouTube Shorts (`shortFeedService.ts` · `ShortFeedTab.tsx` · `resolve-tiktok`):**
+  - Link TikTok đầy đủ và link YouTube Shorts được phân tích trực tiếp tại client; riêng link rút gọn (`vt.tiktok.com/...`) được giải mã an toàn qua Edge Function `resolve-tiktok` (whitelist tên miền `tiktok.com` + TikTok oEmbed API).
+  - Hàng chờ `shortClips` và trạng thái clip đang chiếu `shortFeedSync` được lưu trong `couple_spaces.music_config` (không cần SQL migration mới) và truyền tức thì giữa 2 máy qua kênh Broadcast `short-feed-{spaceId}` kèm khung Chat Realtime ngay bên cạnh.
 
 ---
 

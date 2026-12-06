@@ -90,10 +90,16 @@ export function PasscodeModal() {
           Mỗi lần mở khóa sẽ giữ đăng nhập trong 7 ngày.
         </p>
 
-        {/* Persona Switcher */}
+        {/* Single-role selection for the login session */}
         <div className="mt-4">
-          <p className="mb-2 text-xs text-on-surface-variant">Xác nhận người thực hiện:</p>
-          <div className="grid grid-cols-2 gap-2">
+          <p className="mb-2 text-xs text-on-surface-variant">
+            Chọn 1 vai trò đăng nhập (cố định trong phiên này):
+          </p>
+          <div
+            className="grid grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-label="Chọn vai trò đăng nhập"
+          >
             {(
               [
                 { id: 'gia_huy', name: state.profile.partnerAName },
@@ -103,6 +109,8 @@ export function PasscodeModal() {
               <button
                 key={p.id}
                 type="button"
+                role="radio"
+                aria-checked={selectedPersona === p.id}
                 onClick={() => setSelectedPersona(p.id)}
                 className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
                   selectedPersona === p.id

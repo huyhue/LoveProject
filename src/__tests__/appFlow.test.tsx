@@ -22,6 +22,7 @@ vi.mock('../services/supabaseRepository', async () => {
     syncCareTemplatesDb: vi.fn(async () => {}),
     insertMemoryDb: vi.fn(async () => {}),
     updateMemoryDb: vi.fn(async () => {}),
+    toggleMemoryHeartDb: vi.fn(async () => {}),
     deleteMemoryDb: vi.fn(async () => {}),
     insertLoveJarSlipDb: vi.fn(async () => {}),
     deleteLoveJarSlipDb: vi.fn(async () => {}),
@@ -59,8 +60,30 @@ vi.mock('../services/supabaseRepository', async () => {
       uploadUrl: 'https://api.cloudinary.com/v1_1/eorsidad/image/upload',
     })),
     deleteAlbumStorageFilesDb: vi.fn(async () => {}),
+    fetchCloudinaryUsageDb: vi.fn(async () => null),
     insertAlbumMediaDb: vi.fn(async () => {}),
     deleteAlbumMediaDb: vi.fn(async () => {}),
+    fetchChatMessagesDb: vi.fn(async () => []),
+    insertChatMessageDb: vi.fn(async () => {}),
+    updateChatMessageReactionsDb: vi.fn(async () => {}),
+    markChatMessagesReadDb: vi.fn(async () => {}),
+    deleteChatMessageDb: vi.fn(async () => {}),
+    subscribeChatRealtime: vi.fn(() => ({
+      updatePresence: vi.fn(async () => {}),
+      sendTyping: vi.fn(async () => {}),
+      sendNudge: vi.fn(async () => {}),
+      sendMessageSync: vi.fn(async () => {}),
+      unsubscribe: vi.fn(),
+    })),
+    subscribeAndBroadcastShortFeed: vi.fn(() => ({
+      broadcast: vi.fn(async () => {}),
+      unsubscribe: vi.fn(),
+    })),
+    resolveTikTokUrlDb: vi.fn(async () => ({
+      videoId: '7106594312292453675',
+      resolvedUrl: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
+      title: 'Clip TikTok mẫu',
+    })),
   };
 });
 
@@ -150,7 +173,7 @@ describe('App UI Integration Flow', () => {
 
     // Open Daily Care Panel and send a pinned note
     const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Lời nhắn & Checklist'),
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
     );
     await act(async () => {
       dailyCareBtn!.click();
@@ -190,7 +213,7 @@ describe('App UI Integration Flow', () => {
     });
 
     const jarDockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Kỷ niệm & Love Jar'),
+      b.textContent?.includes('Kỷ niệm yêu'),
     );
     await act(async () => {
       jarDockBtn!.click();
@@ -223,6 +246,8 @@ describe('App UI Integration Flow', () => {
 
     expect(container.textContent).toContain('Dung lượng trình duyệt đã dùng');
     expect(container.textContent).toContain('/ 4.5 MB');
+    expect(container.textContent).toContain('Lưu lượng Album trên Cloudinary');
+    expect(container.textContent).toContain('/ 25.0 GB');
   });
 
   it('opens Reminders panel, adds a scheduled reminder, and toggles repeat', async () => {
@@ -255,19 +280,36 @@ describe('App UI Integration Flow', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    // Open Reminders panel
-    const remindersDockBtn = Array.from(container.querySelectorAll('button')).find(
+    // Open merged Lời nhắn & Nhắc nhở panel and switch to Nhắc nhở tab
+    const standaloneRemindersBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Nhắc nhở',
     );
+    expect(standaloneRemindersBtn).toBeUndefined();
+
+    const dailyCareDockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    expect(dailyCareDockBtn).toBeTruthy();
     await act(async () => {
-      remindersDockBtn!.click();
+      dailyCareDockBtn!.click();
+    });
+
+    const remindersSubTab = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhắc nhở ('),
+    );
+    expect(remindersSubTab).toBeTruthy();
+    await act(async () => {
+      remindersSubTab!.click();
     });
 
     expect(container.textContent).toContain('Nhắc nhở công việc & Hẹn giờ');
     expect(container.textContent).toContain('Chúc nhau mỗi sáng 7h');
     expect(container.textContent).toContain('Nhắn chúc nhau ngủ ngon trước 24h');
 
-    // Toggle repeat switch in composer to 1-time
+    // Date picker is visible immediately; toggle repeat switch works and picking a specific day/month/year sets 1-time mode
+    const dateInput = container.querySelector('#reminder-target-date') as HTMLInputElement;
+    expect(dateInput).toBeTruthy();
+
     const repeatSwitch = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Lặp lại hằng ngày: Đang mở'),
     );
@@ -276,6 +318,26 @@ describe('App UI Integration Flow', () => {
       repeatSwitch!.click();
     });
     expect(container.textContent).toContain('Lặp lại: Đang tắt (1 lần)');
+
+    // Choose a specific future date (YYYY-MM-DD) and adjust time without losing chosen date
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(dateInput, '2027-01-15');
+      dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const timeInput = container.querySelector('#reminder-time') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(timeInput, '20:30');
+      timeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(dateInput.value).toBe('2027-01-15');
 
     // Fill task title and submit
     const titleInput = container.querySelector(
@@ -298,6 +360,22 @@ describe('App UI Integration Flow', () => {
     });
 
     expect(container.textContent).toContain('Nhớ mang áo mưa');
+    expect(container.textContent).toContain('15/01/2027');
+
+    // Edit date inline on the newly created reminder
+    const inlineDateInput = container.querySelector(
+      'input[aria-label="Đổi ngày nhắc cho Nhớ mang áo mưa"]',
+    ) as HTMLInputElement;
+    expect(inlineDateInput).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(inlineDateInput, '2027-02-14');
+      inlineDateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('14/02/2027');
   });
 
   it('opens Decision Wheel from centerpiece pill and shows seeded options', async () => {
@@ -420,5 +498,421 @@ describe('App UI Integration Flow', () => {
     expect(container.textContent).toContain('Bắt kịp ngay');
     expect(container.textContent).toContain('Phim YouTube (dQw4w9WgXcQ)');
     expect(container.textContent).toContain('đang mở xem phim · Xem cùng');
+    expect(container.textContent).toContain('Ẩn chat');
+    expect(container.textContent).toContain('Ping nhớ bạn');
+
+    const movieReactionBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('😂 Cười xỉu'),
+    );
+    expect(movieReactionBtn).toBeTruthy();
+    await act(async () => {
+      movieReactionBtn!.click();
+    });
+
+    expect(container.textContent).toContain('😂 Cười xỉu');
+  });
+
+  it('requires unlock for private Chat Drawer and sends a realtime chat message after unlocking', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    expect(chatBtn).toBeTruthy();
+    await act(async () => {
+      chatBtn.click();
+    });
+    expect(container.textContent).toContain('Trò chuyện riêng tư của hai bạn');
+
+    // Unlock via button inside Chat Drawer
+    const drawerUnlockBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Mở khóa ngay',
+    );
+    expect(drawerUnlockBtn).toBeTruthy();
+    await act(async () => {
+      drawerUnlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitBtns = Array.from(container.querySelectorAll('button')).filter((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitBtns[submitBtns.length - 1]!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatInput = container.querySelector(
+      'input[placeholder*="Nhắn gì đó cho người thương"]',
+    ) as HTMLInputElement;
+    expect(chatInput).toBeTruthy();
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(chatInput, 'Chiều nay đi trà sữa nha em');
+      chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const sendBtn = container.querySelector('button[aria-label="Gửi tin nhắn"]') as HTMLButtonElement;
+    await act(async () => {
+      sendBtn.click();
+    });
+
+    expect(container.textContent).toContain('Chiều nay đi trà sữa nha em');
+
+    // 1) Set live couple mood in Chat header
+    const moodBtn = container.querySelector('button[aria-label="Chọn tâm trạng của bạn"]') as HTMLButtonElement;
+    expect(moodBtn).toBeTruthy();
+    await act(async () => {
+      moodBtn.click();
+    });
+    const missMoodChip = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhớ bạn'),
+    );
+    expect(missMoodChip).toBeTruthy();
+    await act(async () => {
+      missMoodChip!.click();
+    });
+    expect(moodBtn.textContent).toContain('Nhớ bạn');
+
+    // 2) Create quick reminder directly from the chat message
+    const remindFromMsgBtn = container.querySelector(
+      'button[aria-label="Tạo nhắc nhở từ tin nhắn"]',
+    ) as HTMLButtonElement;
+    expect(remindFromMsgBtn).toBeTruthy();
+    await act(async () => {
+      remindFromMsgBtn.click();
+    });
+    expect(container.textContent).toContain('Đặt nhắc nhở nhanh từ tin nhắn');
+    const saveQuickReminderBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Lưu nhắc nhở',
+    );
+    await act(async () => {
+      saveQuickReminderBtn!.click();
+    });
+    expect(container.textContent).toContain('Đã đặt nhắc nhở');
+
+    // 3) Open "+" card menu -> send Love Jar card -> navigate straight to Chiếc Lọ Love Jar
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    expect(cardMenuBtn).toBeTruthy();
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+    const sendJarCardBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi Love Jar'),
+    );
+    await act(async () => {
+      sendJarCardBtn!.click();
+    });
+    expect(container.textContent).toContain('Mở Love Jar');
+
+    const openJarCtaBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở Love Jar'),
+    );
+    await act(async () => {
+      openJarCtaBtn!.click();
+    });
+    expect(container.textContent).toContain('Kỷ niệm & Chiếc Lọ Yêu Thương');
+    expect(container.textContent).toContain('Rút ngẫu nhiên 1 mảnh giấy');
+  });
+
+  it('opens Kỷ niệm yêu and lets unlocked user heart and filter a memory', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Unlock via passcode 0122
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const memoriesBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Kỷ niệm yêu'),
+    );
+    expect(memoriesBtn).toBeTruthy();
+    await act(async () => {
+      memoriesBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Đã tim (0)');
+
+    const heartBtn = container.querySelector('button[aria-label="Thả tim kỷ niệm"]') as HTMLButtonElement;
+    expect(heartBtn).toBeTruthy();
+    await act(async () => {
+      heartBtn.click();
+    });
+
+    expect(container.textContent).toContain('Đã tim (1)');
+    expect(container.textContent).toContain('· Gia Huy');
+
+    const filterLikedBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Đã tim (1)'),
+    );
+    await act(async () => {
+      filterLikedBtn!.click();
+    });
+    expect(container.textContent).toContain('Danh sách (1)');
+  });
+
+  it('opens Giải trí -> TikTok & Shorts, adds a TikTok clip and renders 9:16 feed with live chat', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Unlock via passcode 0122
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const entertainBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Giải trí'),
+    );
+    await act(async () => {
+      entertainBtn!.click();
+    });
+
+    const shortsTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('TikTok & Shorts'),
+    );
+    expect(shortsTabBtn).toBeTruthy();
+    await act(async () => {
+      shortsTabBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Cùng lướt TikTok & YouTube Shorts');
+
+    const urlInput = container.querySelector(
+      'input[placeholder*="Dán link TikTok"]',
+    ) as HTMLInputElement;
+    expect(urlInput).toBeTruthy();
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(urlInput, 'https://vt.tiktok.com/ZSjTestShort/');
+      urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const addClipBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Thêm & Lướt ngay'),
+    );
+    await act(async () => {
+      addClipBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(container.textContent).toContain('Danh sách lướt chung (1)');
+    expect(container.textContent).toContain('Clip TikTok mẫu');
+    expect(container.textContent).toContain('Ping nhớ bạn');
+  });
+
+  it('locks login session to a single chosen role without post-login role switching', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+
+    const huyRadio = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="radio"]')).find(
+      (b) => b.textContent?.includes('Tôi là Gia Huy'),
+    );
+    const yenRadio = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="radio"]')).find(
+      (b) => b.textContent?.includes('Tôi là Thanh Yên'),
+    );
+    expect(huyRadio?.getAttribute('aria-checked')).toBe('true');
+    expect(yenRadio?.getAttribute('aria-checked')).toBe('false');
+
+    await act(async () => {
+      yenRadio!.click();
+    });
+    expect(huyRadio?.getAttribute('aria-checked')).toBe('false');
+    expect(yenRadio?.getAttribute('aria-checked')).toBe('true');
+
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // TopBar shows only the single logged-in role badge and no post-login role switcher
+    const activeRoleBadge = container.querySelector('span[aria-label="Đang đăng nhập: Thanh Yên"]');
+    expect(activeRoleBadge).toBeTruthy();
+    expect(container.querySelector('[aria-label="Chọn người đang viết"]')).toBeNull();
+
+    // DailyCarePanel shows non-clickable writing role label
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+    const switchRoleBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Đang viết:'),
+    );
+    expect(switchRoleBtn).toBeUndefined();
+    expect(container.textContent).toContain('Đang viết: Thanh Yên');
+  });
+
+  it('opens Album vertical lightbox, scrolls down between photos, and closes when clicking outside photo', async () => {
+    const { fetchLoveSpaceFromSupabase } = await import('../services/supabaseRepository');
+    const { createSeedState } = await import('../services/seedData');
+    const seed = createSeedState(new Date());
+    seed.albumMedia = [
+      {
+        id: 'alb-1',
+        albumName: 'Kỷ niệm hẹn hò',
+        mediaType: 'image',
+        storagePath: 'p/1.jpg',
+        publicUrl: 'https://example.com/photo-1.jpg',
+        author: 'gia_huy',
+        createdAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        id: 'alb-2',
+        albumName: 'Đi chơi xa',
+        mediaType: 'image',
+        storagePath: 'p/2.jpg',
+        publicUrl: 'https://example.com/photo-2.jpg',
+        author: 'thanh_yen',
+        createdAt: '2026-12-02T10:00:00.000Z',
+      },
+    ];
+    vi.mocked(fetchLoveSpaceFromSupabase).mockResolvedValueOnce({
+      spaceId: 'test-space-uuid',
+      appState: seed,
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const spaceBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Không gian'),
+    );
+    await act(async () => {
+      spaceBtn!.click();
+    });
+
+    const albumTabBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Album',
+    );
+    await act(async () => {
+      albumTabBtn!.click();
+    });
+
+    const firstThumbBtn = container.querySelector(
+      'button[aria-label="Xem ảnh trong album Kỷ niệm hẹn hò"]',
+    ) as HTMLButtonElement;
+    expect(firstThumbBtn).toBeTruthy();
+
+    await act(async () => {
+      firstThumbBtn.click();
+    });
+
+    const lightbox = document.body.querySelector(
+      '[role="dialog"][aria-label="Xem ảnh và video trong Album"]',
+    );
+    expect(lightbox).toBeTruthy();
+    expect(lightbox?.textContent).toContain('1 / 2');
+
+    // Step down to next photo
+    const nextBtn = lightbox!.querySelector('button[aria-label="Mục tiếp theo"]') as HTMLButtonElement;
+    await act(async () => {
+      nextBtn.click();
+    });
+    expect(lightbox?.textContent).toContain('2 / 2');
+
+    // Clicking inside the image itself keeps lightbox open
+    const slide1 = lightbox!.querySelector('[data-testid="album-lightbox-slide-1"]') as HTMLDivElement;
+    const imgInSlide1 = slide1.querySelector('img') as HTMLImageElement;
+    await act(async () => {
+      imgInSlide1.click();
+    });
+    expect(
+      document.body.querySelector('[role="dialog"][aria-label="Xem ảnh và video trong Album"]'),
+    ).toBeTruthy();
+
+    // Clicking outside the image on the slide backdrop closes lightbox
+    await act(async () => {
+      slide1.click();
+    });
+    expect(
+      document.body.querySelector('[role="dialog"][aria-label="Xem ảnh và video trong Album"]'),
+    ).toBeNull();
   });
 });

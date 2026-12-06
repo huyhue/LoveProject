@@ -4,6 +4,74 @@ import { requestAlbumUploadUrlDb, SignedAlbumUploadResponse } from './supabaseRe
 
 export const MAX_ALBUM_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB (Cloudinary Free 25 GB tier)
 export const MAX_ALBUM_IMAGE_INPUT_BYTES = 25 * 1024 * 1024;
+export const CLOUDINARY_FREE_QUOTA_BYTES = 25 * 1024 * 1024 * 1024; // 25 GB Cloudinary Free tier
+
+export interface AlbumCloudinaryUsageInfo {
+  totalBytes: number;
+  imageBytes: number;
+  videoBytes: number;
+  itemCount: number;
+  imageCount: number;
+  videoCount: number;
+  limitBytes: number;
+  percent: number;
+  barPercent: number;
+}
+
+export function formatStorageSize(bytes?: number): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
+    return '0 KB';
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+export function getAlbumCloudinaryUsage(
+  items: readonly AlbumMediaItem[],
+  limitBytes: number = CLOUDINARY_FREE_QUOTA_BYTES,
+): AlbumCloudinaryUsageInfo {
+  let imageBytes = 0;
+  let videoBytes = 0;
+  let imageCount = 0;
+  let videoCount = 0;
+
+  for (const item of items) {
+    const size =
+      typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes) && item.sizeBytes > 0
+        ? item.sizeBytes
+        : 0;
+    if (item.mediaType === 'video') {
+      videoCount += 1;
+      videoBytes += size;
+    } else {
+      imageCount += 1;
+      imageBytes += size;
+    }
+  }
+
+  const totalBytes = imageBytes + videoBytes;
+  const safeLimit = limitBytes > 0 ? limitBytes : CLOUDINARY_FREE_QUOTA_BYTES;
+  const rawPercent = (totalBytes / safeLimit) * 100;
+  const percent = Math.min(100, Number(rawPercent.toFixed(2)));
+  const barPercent = totalBytes > 0 ? Math.max(1, Math.min(100, rawPercent)) : 0;
+
+  return {
+    totalBytes,
+    imageBytes,
+    videoBytes,
+    itemCount: items.length,
+    imageCount,
+    videoCount,
+    limitBytes: safeLimit,
+    percent,
+    barPercent,
+  };
+}
 export const DEFAULT_ALBUM_CATEGORIES = [
   'Kỷ niệm chung',
   'Hẹn hò',

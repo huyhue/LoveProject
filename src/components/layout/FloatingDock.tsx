@@ -1,5 +1,4 @@
 import {
-  AlarmClock,
   BookHeart,
   HeartHandshake,
   Music2,
@@ -26,9 +25,8 @@ const DESKTOP_NAV_ITEMS: {
   label: string;
   icon: typeof HeartHandshake;
 }[] = [
-  { id: 'daily_care', label: 'Lời nhắn & Checklist', icon: HeartHandshake },
-  { id: 'reminders', label: 'Nhắc nhở', icon: AlarmClock },
-  { id: 'memory_jar', label: 'Kỷ niệm & Love Jar', icon: BookHeart },
+  { id: 'daily_care', label: 'Lời nhắn & Nhắc nhở', icon: HeartHandshake },
+  { id: 'memory_jar', label: 'Kỷ niệm yêu', icon: BookHeart },
   { id: 'space_album', label: 'Không gian', icon: Palette },
   { id: 'music_watch', label: 'Giải trí', icon: Music2 },
 ];
@@ -39,7 +37,6 @@ const MOBILE_NAV_ITEMS: {
   icon: typeof HeartHandshake;
 }[] = [
   { id: 'daily_care', shortLabel: 'Lời nhắn', icon: HeartHandshake },
-  { id: 'reminders', shortLabel: 'Nhắc nhở', icon: AlarmClock },
   { id: 'memory_jar', shortLabel: 'Kỷ niệm', icon: BookHeart },
   { id: 'space_album', shortLabel: 'Không gian', icon: Palette },
   { id: 'music_watch', shortLabel: 'Giải trí', icon: Music2 },
@@ -161,7 +158,7 @@ export function FloatingDock({
 
         <nav
           aria-label="Điều hướng di động"
-          className="glass-panel grid grid-cols-5 gap-1 rounded-2xl p-1"
+          className="glass-panel grid grid-cols-4 gap-1 rounded-2xl p-1"
         >
           {MOBILE_NAV_ITEMS.map((item) => {
             const Icon = item.icon;

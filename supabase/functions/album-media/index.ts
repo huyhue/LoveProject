@@ -26,7 +26,12 @@ interface DeleteFilesRequest {
   paths: string[]; // Accepts "<resourceType>:<publicId>" or "<publicId>"
 }
 
-type AlbumMediaRequest = SignUploadRequest | DeleteFilesRequest;
+interface UsageRequest {
+  action: "usage";
+  spaceId: string;
+}
+
+type AlbumMediaRequest = SignUploadRequest | DeleteFilesRequest | UsageRequest;
 
 function getServiceKey(): string {
   const direct = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -105,14 +110,6 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const passcodeHash = req.headers.get("x-passcode-hash")?.trim() ?? "";
-    if (!passcodeHash) {
-      return new Response(JSON.stringify({ error: "Missing x-passcode-hash" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
     const body = (await req.json()) as AlbumMediaRequest;
     if (!body?.spaceId || !body?.action) {
       return new Response(JSON.stringify({ error: "Missing action or spaceId" }), {
@@ -127,6 +124,91 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+
+    if (body.action === "usage") {
+      const { data: spaceRow, error: spaceErr } = await admin
+        .from("couple_spaces")
+        .select("id")
+        .eq("id", body.spaceId)
+        .single();
+
+      if (spaceErr || !spaceRow) {
+        return new Response(JSON.stringify({ error: "Invalid spaceId" }), {
+          status: 404,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (!apiSecret) {
+        return new Response(
+          JSON.stringify({
+            error: "Chưa cấu hình CLOUDINARY_API_SECRET trong Supabase Edge Function Secrets.",
+          }),
+          {
+            status: 503,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      const authHeader = `Basic ${btoa(`${apiKey}:${apiSecret}`)}`;
+      const usageRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/usage`, {
+        headers: { Authorization: authHeader },
+      });
+
+      if (!usageRes.ok) {
+        return new Response(
+          JSON.stringify({ error: `Cloudinary usage error (${usageRes.status})` }),
+          {
+            status: usageRes.status,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      const usageJson = (await usageRes.json()) as {
+        plan?: string;
+        last_updated?: string;
+        storage?: { usage?: number; limit?: number };
+        bandwidth?: { usage?: number; limit?: number };
+        credits?: { usage?: number; limit?: number };
+        objects?: { usage?: number };
+      };
+
+      const creditsLimit = typeof usageJson.credits?.limit === "number" && usageJson.credits.limit > 0
+        ? usageJson.credits.limit
+        : 25;
+      const defaultLimitBytes = creditsLimit * 1024 * 1024 * 1024;
+      const storageLimitBytes =
+        typeof usageJson.storage?.limit === "number" && usageJson.storage.limit > 0
+          ? usageJson.storage.limit
+          : defaultLimitBytes;
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          plan: usageJson.plan ?? "Free",
+          storageUsageBytes: usageJson.storage?.usage ?? 0,
+          storageLimitBytes,
+          bandwidthUsageBytes: usageJson.bandwidth?.usage ?? 0,
+          creditsUsage: usageJson.credits?.usage ?? 0,
+          creditsLimit,
+          resourcesCount: usageJson.objects?.usage ?? 0,
+          lastUpdated: usageJson.last_updated ?? null,
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const passcodeHash = req.headers.get("x-passcode-hash")?.trim() ?? "";
+    if (!passcodeHash) {
+      return new Response(JSON.stringify({ error: "Missing x-passcode-hash" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const { data: secretRow, error: secretErr } = await admin
       .from("space_secrets")
       .select("passcode_hash")
@@ -140,7 +222,6 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
     if (!apiSecret) {
       return new Response(
         JSON.stringify({

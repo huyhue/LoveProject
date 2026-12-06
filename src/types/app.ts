@@ -13,11 +13,11 @@ export type MemoryTag = 'date' | 'milestone' | 'daily' | 'surprise';
 export type ActivePanel =
   | 'none'
   | 'daily_care'
-  | 'reminders'
   | 'wheel'
   | 'music_watch'
   | 'space_album'
   | 'memory_jar'
+  | 'chat'
   | 'settings';
 
 export type WheelCategory = 'food' | 'place' | 'home';
@@ -116,6 +116,7 @@ export interface MemoryItem {
   placeName?: string;
   lat?: number;
   lng?: number;
+  likedBy?: PersonaId[];
   createdAt: string;
 }
 
@@ -146,12 +147,34 @@ export interface WatchPartyState {
   clientSessionId: string;
 }
 
+export type ShortVideoProvider = 'tiktok' | 'youtube_short';
+
+export interface SharedShortClip {
+  id: string;
+  provider: ShortVideoProvider;
+  videoId: string;
+  url: string;
+  title: string;
+  addedBy: PersonaId;
+  likedBy?: PersonaId[];
+  createdAt: string;
+}
+
+export interface ShortFeedSyncState {
+  activeClipId: string;
+  updatedAtMs: number;
+  updatedBy: PersonaId;
+  clientSessionId: string;
+}
+
 export interface MusicConfig {
   activeTrackId: string;
   customTracks: YouTubeTrack[];
   youtubeVolume: number;
   isLooping: boolean;
   watchParty?: WatchPartyState;
+  shortClips?: SharedShortClip[];
+  shortFeedSync?: ShortFeedSyncState;
   ambientVolumes?: {
     rain: number;
     ocean: number;
@@ -186,6 +209,23 @@ export interface AlbumMediaItem {
   createdAt: string;
 }
 
+export type ChatMessageType = 'text' | 'image' | 'nudge';
+
+export type ChatReactions = Partial<Record<PersonaId, string>>;
+
+export interface ChatMessage {
+  id: string;
+  sender: PersonaId;
+  messageType: ChatMessageType;
+  content: string;
+  mediaUrl?: string;
+  mediaPublicId?: string;
+  replyToId?: string;
+  reactions?: ChatReactions;
+  readAt?: string;
+  createdAt: string;
+}
+
 export interface LoveAppState {
   schemaVersion: 1;
   profile: CoupleProfile;
@@ -198,6 +238,7 @@ export interface LoveAppState {
   wheelOptions?: WheelOption[];
   memoryPins?: MemoryPin[];
   albumMedia?: AlbumMediaItem[];
+  chatMessages?: ChatMessage[];
   music: MusicConfig;
   theme: ThemeConfig;
 }

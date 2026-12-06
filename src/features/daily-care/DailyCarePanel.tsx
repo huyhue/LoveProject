@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlarmClock,
   Calendar,
   Check,
   Heart,
@@ -17,10 +18,12 @@ import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { formatDisplayDate } from '../../services/dateCalculator';
 import { CareTemplateItem, MoodTag } from '../../types/app';
+import { RemindersTabContent } from '../reminders/RemindersPanel';
 
 export interface DailyCarePanelProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
+  readonly initialTab?: 'today' | 'reminders' | 'history';
 }
 
 const MOOD_OPTIONS: { id: MoodTag; label: string }[] = [
@@ -31,8 +34,8 @@ const MOOD_OPTIONS: { id: MoodTag; label: string }[] = [
   { id: 'apology', label: 'Xin lỗi' },
 ];
 
-export function DailyCarePanel({ isOpen, onClose }: DailyCarePanelProps) {
-  const { isUnlocked, activePersona, switchPersona, requireWriteAccess } = useAuthGate();
+export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelProps) {
+  const { isUnlocked, activePersona, requireWriteAccess } = useAuthGate();
   const {
     state,
     todayKey,
@@ -46,7 +49,7 @@ export function DailyCarePanel({ isOpen, onClose }: DailyCarePanelProps) {
     updateCareTemplates,
   } = useLoveApp();
 
-  const [mode, setMode] = useState<'today' | 'history'>('today');
+  const [mode, setMode] = useState<'today' | 'reminders' | 'history'>(initialTab ?? 'today');
   const [selectedHistoryDate, setSelectedHistoryDate] = useState<string>('');
   const [noteContent, setNoteContent] = useState('');
   const [noteMood, setNoteMood] = useState<MoodTag>('happy');
@@ -57,6 +60,12 @@ export function DailyCarePanel({ isOpen, onClose }: DailyCarePanelProps) {
   const [editingTemplates, setEditingTemplates] = useState(false);
   const [draftTemplates, setDraftTemplates] = useState<CareTemplateItem[]>(state.careTemplates);
   const [newTemplateLabel, setNewTemplateLabel] = useState('');
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setMode(initialTab);
+    }
+  }, [initialTab, isOpen]);
 
   const todayRecord = state.dailyLogs[todayKey];
 
@@ -106,13 +115,14 @@ export function DailyCarePanel({ isOpen, onClose }: DailyCarePanelProps) {
     ? todayRecord.checklist.filter((c) => c.completedBy.length > 0).length
     : 0;
   const totalCount = todayRecord ? todayRecord.checklist.length : 0;
+  const activeReminderCount = (state.reminders ?? []).filter((r) => r.enabled).length;
 
   return (
     <GlassModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Lời nhắn & Quan tâm mỗi ngày"
-      subtitle="Chăm sóc nhau từ những điều nhỏ bé nhất"
+      title="Lời nhắn, Checklist & Nhắc nhở"
+      subtitle="Chăm sóc nhau mỗi ngày và đặt lịch nhắc việc chung cho hai bạn"
       headerExtra={
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-full border border-white/15 bg-black/25 p-1">
@@ -127,6 +137,18 @@ export function DailyCarePanel({ isOpen, onClose }: DailyCarePanelProps) {
             </button>
             <button
               type="button"
+              onClick={() => setMode('reminders')}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition ${
+                mode === 'reminders'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-tertiary'
+              }`}
+            >
+              <AlarmClock className="h-3.5 w-3.5" />
+              <span>Nhắc nhở ({activeReminderCount})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setMode('history')}
               className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition ${
                 mode === 'history' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
@@ -137,18 +159,16 @@ export function DailyCarePanel({ isOpen, onClose }: DailyCarePanelProps) {
             </button>
           </div>
           {isUnlocked && (
-            <button
-              type="button"
-              onClick={() => switchPersona(activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy')}
-              className="hidden rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-secondary transition hover:bg-white/15 sm:inline-flex"
-            >
+            <span className="hidden rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-secondary sm:inline-flex">
               Đang viết: {getPartnerName(activePersona)}
-            </button>
+            </span>
           )}
         </div>
       }
     >
-      {mode === 'today' ? (
+      {mode === 'reminders' ? (
+        <RemindersTabContent />
+      ) : mode === 'today' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left: Daily Love Note Composer & Feed */}
           <div className="space-y-5 lg:col-span-6">

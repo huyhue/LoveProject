@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Heart } from 'lucide-react';
 import { FloatingDock } from './components/layout/FloatingDock';
 import { AmbientBackground } from './components/layout/AmbientBackground';
 import { TopBar } from './components/layout/TopBar';
@@ -6,36 +7,51 @@ import { ToastBanner } from './components/ui/ToastBanner';
 import { AuthGateProvider, useAuthGate } from './context/AuthGateContext';
 import { LoveAppProvider, useLoveApp } from './context/LoveAppContext';
 import { CenterpieceCounter } from './features/centerpiece/CenterpieceCounter';
+import { ChatDrawer } from './features/chat/ChatDrawer';
 import { DailyCarePanel } from './features/daily-care/DailyCarePanel';
 import { MemoryJarPanel } from './features/memory-jar/MemoryJarPanel';
 import { MusicThemePanel } from './features/music-player/MusicThemePanel';
 import { SpaceAlbumModal } from './features/music-player/SpaceAlbumModal';
-import { RemindersPanel } from './features/reminders/RemindersPanel';
 import { PasscodeModal } from './features/settings/PasscodeModal';
 import { SettingsModal } from './features/settings/SettingsModal';
 import { DecisionWheelModal } from './features/wheel/DecisionWheelModal';
 
 function LoveSpaceShell() {
-  const { isUnlocked, activePersona, switchPersona, openPasscodeModal, lock } = useAuthGate();
+  const { isUnlocked, activePersona, openPasscodeModal, lock } = useAuthGate();
   const {
     state,
     syncStatus,
     now,
     todayKey,
     activePanel,
+    activeSubTab,
     setActivePanel,
+    openFeaturePanel,
     effectiveTheme,
     activeTrack,
     youtubePlayer,
     watchParty,
+    shortFeedSync,
+    unreadChatCount,
+    onlinePersonas,
+    nudgePulseAt,
     nextTrack,
     toast,
     dismissToast,
     getPartnerName,
   } = useLoveApp();
 
-  const [musicInitialTab, setMusicInitialTab] = useState<'music' | 'movie'>('music');
+  const [showNudgeBurst, setShowNudgeBurst] = useState(false);
   const todayNotes = state.dailyLogs[todayKey]?.notes ?? [];
+  const partnerPersona = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
+  const isPartnerOnline = onlinePersonas.includes(partnerPersona);
+
+  useEffect(() => {
+    if (!nudgePulseAt) return;
+    setShowNudgeBurst(true);
+    const timer = window.setTimeout(() => setShowNudgeBurst(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [nudgePulseAt]);
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden">
@@ -49,9 +65,11 @@ function LoveSpaceShell() {
         isUnlocked={isUnlocked}
         syncStatus={syncStatus}
         activePersona={activePersona}
-        onSwitchPersona={switchPersona}
+        unreadChatCount={unreadChatCount}
+        isPartnerOnline={isPartnerOnline}
         onOpenUnlock={openPasscodeModal}
         onLock={lock}
+        onOpenChat={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
         onOpenSettings={() => setActivePanel('settings')}
       />
 
@@ -64,37 +82,42 @@ function LoveSpaceShell() {
           watchParty={watchParty}
           now={now}
           getPartnerName={getPartnerName}
-          onOpenDailyCare={() => setActivePanel('daily_care')}
-          onOpenReminders={() => setActivePanel('reminders')}
-          onOpenWheel={() => setActivePanel('wheel')}
-          onOpenWatchParty={() => {
-            setMusicInitialTab('movie');
-            setActivePanel('music_watch');
-          }}
+          onOpenDailyCare={() => openFeaturePanel('daily_care', 'today')}
+          onOpenReminders={() => openFeaturePanel('daily_care', 'reminders')}
+          onOpenWheel={() => openFeaturePanel('wheel')}
+          onOpenWatchParty={() => openFeaturePanel('music_watch', 'movie')}
         />
       </main>
 
       <FloatingDock
         activePanel={activePanel}
         onSelectPanel={(panel) => {
-          if (panel === 'music_watch') {
-            setMusicInitialTab('music');
+          if (activePanel === panel) {
+            setActivePanel('none');
+            return;
           }
-          setActivePanel(activePanel === panel ? 'none' : panel);
+          if (panel === 'daily_care') {
+            openFeaturePanel('daily_care', 'today');
+          } else if (panel === 'music_watch') {
+            openFeaturePanel('music_watch', 'music');
+          } else if (panel === 'memory_jar') {
+            openFeaturePanel('memory_jar', 'memories');
+          } else {
+            openFeaturePanel(panel);
+          }
         }}
         trackTitle={activeTrack?.title ?? 'Hơn Cả Yêu – Đức Phúc'}
         isYouTubePlaying={youtubePlayer.isPlaying}
-        hasActiveWatchParty={Boolean(watchParty)}
+        hasActiveWatchParty={Boolean(watchParty || shortFeedSync)}
         onToggleYouTubePlay={youtubePlayer.togglePlay}
         onNextTrack={nextTrack}
       />
 
       <DailyCarePanel
         isOpen={activePanel === 'daily_care'}
-        onClose={() => setActivePanel('none')}
-      />
-      <RemindersPanel
-        isOpen={activePanel === 'reminders'}
+        initialTab={
+          activeSubTab === 'reminders' || activeSubTab === 'history' ? activeSubTab : 'today'
+        }
         onClose={() => setActivePanel('none')}
       />
       <DecisionWheelModal
@@ -103,7 +126,9 @@ function LoveSpaceShell() {
       />
       <MusicThemePanel
         isOpen={activePanel === 'music_watch'}
-        initialTab={musicInitialTab}
+        initialTab={
+          activeSubTab === 'movie' || activeSubTab === 'shorts' ? activeSubTab : 'music'
+        }
         onClose={() => setActivePanel('none')}
       />
       <SpaceAlbumModal
@@ -112,13 +137,29 @@ function LoveSpaceShell() {
       />
       <MemoryJarPanel
         isOpen={activePanel === 'memory_jar'}
+        initialTab={activeSubTab === 'love_jar' ? 'love_jar' : 'memories'}
         onClose={() => setActivePanel('none')}
       />
       <SettingsModal
         isOpen={activePanel === 'settings'}
         onClose={() => setActivePanel('none')}
       />
+      <ChatDrawer
+        isOpen={activePanel === 'chat'}
+        onClose={() => setActivePanel('none')}
+      />
       <PasscodeModal />
+
+      {showNudgeBurst && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center"
+        >
+          <div className="animate-bounce rounded-full border border-primary/40 bg-primary/20 p-5 text-primary shadow-[0_0_40px_rgba(244,162,158,0.5)] backdrop-blur-md">
+            <Heart className="h-10 w-10 fill-primary text-primary" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

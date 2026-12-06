@@ -22,8 +22,11 @@ import { buildGoogleMapsDirectionsUrl, formatCoordinates } from '../mapService';
 import {
   buildAlbumDownloadFilename,
   buildCloudinaryVideoThumbUrl,
+  CLOUDINARY_FREE_QUOTA_BYTES,
   formatFileSizeMb,
   formatMediaDuration,
+  formatStorageSize,
+  getAlbumCloudinaryUsage,
   MAX_ALBUM_VIDEO_BYTES,
   validateAlbumFile,
 } from '../albumMediaService';
@@ -34,6 +37,20 @@ import {
   formatWatchTimestamp,
   shouldSeekToTarget,
 } from '../watchPartyService';
+import {
+  countUnreadChatMessages,
+  encodeChatCardContent,
+  extractSuggestedReminderFromText,
+  getChatMessagePreview,
+  mergeChatMessage,
+  parseChatCardContent,
+  toggleChatReaction,
+} from '../chatService';
+import {
+  buildShortVideoEmbedUrl,
+  parseShortVideoUrl,
+  pickAdjacentShortClip,
+} from '../shortFeedService';
 import {
   calculateDaysTogether,
   calculateDurationBreakdown,
@@ -240,6 +257,15 @@ describe('storageService & cryptoService', () => {
     };
     expect(isReminderDueAt(oneTimeOtherDay, now)).toBe(false);
     expect(describeReminderSchedule(oneTimeOtherDay, now)).toBe('Ngày mai · 22:30');
+
+    const futureYearReminder = {
+      ...repeatingReminder,
+      repeatDaily: false,
+      targetDate: '2027-01-15',
+    };
+    expect(describeReminderSchedule(futureYearReminder, now)).toBe('15/01/2027 · 22:30');
+    expect(isReminderDueAt(futureYearReminder, new Date(2027, 0, 15, 22, 30, 0))).toBe(true);
+
     expect(buildReminderPushPayload(repeatingReminder, '2026-11-30')).toEqual({
       title: 'Nhắc nhở lúc 22:30',
       body: 'Uống nước ấm',
@@ -330,6 +356,36 @@ describe('storageService & cryptoService', () => {
     ).toBe(
       'https://res.cloudinary.com/eorsidad/video/upload/so_0,w_640,q_auto,f_jpg/v123/love-space/sp/videos/clip.jpg',
     );
+
+    const albumStats = getAlbumCloudinaryUsage([
+      {
+        id: 'a1',
+        albumName: 'Hẹn hò',
+        mediaType: 'image',
+        storagePath: 'p/1',
+        publicUrl: 'https://example.com/1.jpg',
+        sizeBytes: 512 * 1024,
+        author: 'gia_huy',
+        createdAt: '2026-12-06T00:00:00Z',
+      },
+      {
+        id: 'a2',
+        albumName: 'Du lịch',
+        mediaType: 'video',
+        storagePath: 'p/2',
+        publicUrl: 'https://example.com/2.mp4',
+        sizeBytes: 10 * 1024 * 1024,
+        author: 'thanh_yen',
+        createdAt: '2026-12-06T00:00:00Z',
+      },
+    ]);
+    expect(albumStats.imageCount).toBe(1);
+    expect(albumStats.videoCount).toBe(1);
+    expect(albumStats.imageBytes).toBe(512 * 1024);
+    expect(albumStats.videoBytes).toBe(10 * 1024 * 1024);
+    expect(albumStats.limitBytes).toBe(CLOUDINARY_FREE_QUOTA_BYTES);
+    expect(formatStorageSize(albumStats.totalBytes)).toBe('10.50 MB');
+    expect(formatStorageSize(CLOUDINARY_FREE_QUOTA_BYTES)).toBe('25.0 GB');
   });
 
   it('computes synchronized watch-party playback timestamps, drift thresholds, and URL start times', () => {
@@ -355,5 +411,120 @@ describe('storageService & cryptoService', () => {
     expect(formatWatchTimestamp(3665)).toBe('1:01:05');
     expect(extractYouTubeTimestampSeconds('https://www.youtube.com/watch?v=abc12345678&t=90')).toBe(90);
     expect(extractYouTubeTimestampSeconds('https://youtu.be/abc12345678?t=1h2m5s')).toBe(3725);
+  });
+
+  it('manages chat reactions, unread counts, and message merging without duplicates', () => {
+    const r1 = toggleChatReaction(undefined, 'gia_huy', '❤️');
+    expect(r1).toEqual({ gia_huy: '❤️' });
+    const r2 = toggleChatReaction(r1, 'gia_huy', '❤️');
+    expect(r2).toEqual({});
+    const r3 = toggleChatReaction(r1, 'thanh_yen', '🥰');
+    expect(r3).toEqual({ gia_huy: '❤️', thanh_yen: '🥰' });
+
+    const messages = [
+      {
+        id: 'm1',
+        sender: 'thanh_yen' as const,
+        messageType: 'text' as const,
+        content: 'Ngủ ngon nha',
+        createdAt: '2026-12-06T10:00:00.000Z',
+      },
+      {
+        id: 'm2',
+        sender: 'gia_huy' as const,
+        messageType: 'text' as const,
+        content: 'Anh nhớ em',
+        createdAt: '2026-12-06T10:01:00.000Z',
+      },
+    ];
+    expect(countUnreadChatMessages(messages, 'gia_huy')).toBe(1);
+    expect(countUnreadChatMessages(messages, 'thanh_yen')).toBe(1);
+
+    const updated = mergeChatMessage(messages, {
+      ...messages[0],
+      content: 'Ngủ ngon nha ❤️',
+    });
+    expect(updated).toHaveLength(2);
+    expect(updated[0].content).toBe('Ngủ ngon nha ❤️');
+  });
+
+  it('parses TikTok and YouTube Shorts URLs and navigates adjacent feed clips', () => {
+    expect(
+      parseShortVideoUrl('https://www.tiktok.com/@love/video/7106594312292453675'),
+    ).toEqual({
+      provider: 'tiktok',
+      videoId: '7106594312292453675',
+      needsRemoteResolve: false,
+      normalizedUrl: 'https://www.tiktok.com/@love/video/7106594312292453675',
+    });
+
+    expect(parseShortVideoUrl('https://vt.tiktok.com/ZSjShort12/')).toEqual({
+      provider: 'tiktok',
+      needsRemoteResolve: true,
+      normalizedUrl: 'https://vt.tiktok.com/ZSjShort12/',
+    });
+
+    expect(parseShortVideoUrl('https://youtube.com/shorts/dQw4w9WgXcQ')).toEqual({
+      provider: 'youtube_short',
+      videoId: 'dQw4w9WgXcQ',
+      needsRemoteResolve: false,
+      normalizedUrl: 'https://youtube.com/shorts/dQw4w9WgXcQ',
+    });
+
+    expect(parseShortVideoUrl('https://example.com/random')).toBeNull();
+
+    expect(
+      buildShortVideoEmbedUrl({ provider: 'tiktok', videoId: '7106594312292453675' }),
+    ).toBe('https://www.tiktok.com/embed/v2/7106594312292453675?lang=vi-VN');
+
+    const clips = [
+      {
+        id: 'c1',
+        provider: 'tiktok' as const,
+        videoId: '1',
+        url: 'u1',
+        title: 'Clip 1',
+        addedBy: 'gia_huy' as const,
+        createdAt: '2026-12-06T10:00:00Z',
+      },
+      {
+        id: 'c2',
+        provider: 'youtube_short' as const,
+        videoId: 'dQw4w9WgXcQ',
+        url: 'u2',
+        title: 'Clip 2',
+        addedBy: 'thanh_yen' as const,
+        createdAt: '2026-12-06T10:01:00Z',
+      },
+    ];
+    expect(pickAdjacentShortClip(clips, 'c1', 'next')?.id).toBe('c2');
+    expect(pickAdjacentShortClip(clips, 'c2', 'next')?.id).toBe('c1');
+    expect(pickAdjacentShortClip(clips, 'c1', 'prev')?.id).toBe('c2');
+  });
+
+  it('encodes/parses couple chat interactive cards and extracts reminder suggestions from text', () => {
+    const encoded = encodeChatCardContent({
+      kind: 'watch_party',
+      title: 'Rủ nhau xem phim cùng nhé!',
+      subtitle: 'Mở rạp YouTube đồng bộ 2 máy',
+    });
+    expect(parseChatCardContent(encoded)).toEqual({
+      kind: 'watch_party',
+      title: 'Rủ nhau xem phim cùng nhé!',
+      subtitle: 'Mở rạp YouTube đồng bộ 2 máy',
+      slipCategory: undefined,
+      slipId: undefined,
+    });
+    expect(parseChatCardContent('Tin nhắn bình thường')).toBeNull();
+    expect(getChatMessagePreview({ content: encoded })).toBe('🎬 Rủ nhau xem phim cùng nhé!');
+
+    const baseNow = new Date(2026, 11, 6, 14, 0, 0);
+    const eveningDraft = extractSuggestedReminderFromText('Tối 9h30 nhớ uống thuốc nha', baseNow);
+    expect(eveningDraft.time).toBe('21:30');
+    expect(eveningDraft.targetDate).toBe('2026-12-06');
+
+    const tomorrowDraft = extractSuggestedReminderFromText('Ngày mai 7:15 gọi anh dậy', baseNow);
+    expect(tomorrowDraft.time).toBe('07:15');
+    expect(tomorrowDraft.targetDate).toBe('2026-12-07');
   });
 });

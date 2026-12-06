@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Download,
   Film,
   FolderHeart,
@@ -49,6 +49,10 @@ export function SpaceAlbumTab() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const slideRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const wasLightboxOpenRef = useRef(false);
 
   const albumNames = useMemo(() => {
     const unique = new Set<string>();
@@ -86,22 +90,83 @@ export function SpaceAlbumTab() {
     }
   }, [filteredItems.length, lightboxIndex]);
 
+  const scrollToSlide = (targetIdx: number, behavior: ScrollBehavior = 'smooth') => {
+    if (filteredItems.length === 0) return;
+    const clamped = (targetIdx + filteredItems.length) % filteredItems.length;
+    setLightboxIndex(clamped);
+    const slideEl = slideRefs.current[clamped];
+    const container = scrollContainerRef.current;
+    if (slideEl && container) {
+      if (behavior === 'auto') {
+        container.scrollTop = slideEl.offsetTop;
+      } else if (typeof slideEl.scrollIntoView === 'function') {
+        slideEl.scrollIntoView({ behavior, block: 'center' });
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (lightboxIndex === null) {
+      wasLightboxOpenRef.current = false;
+      return;
+    }
+    if (!wasLightboxOpenRef.current) {
+      wasLightboxOpenRef.current = true;
+      const slideEl = slideRefs.current[lightboxIndex];
+      const container = scrollContainerRef.current;
+      if (slideEl && container) {
+        container.scrollTop = slideEl.offsetTop;
+      }
+    }
+  }, [lightboxIndex]);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    Object.entries(videoRefs.current).forEach(([id, videoEl]) => {
+      if (!videoEl) return;
+      if (activeItem?.id !== id && !videoEl.paused) {
+        videoEl.pause();
+      }
+    });
+  }, [activeItem?.id, lightboxIndex]);
+
   useEffect(() => {
     if (lightboxIndex === null) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLightboxIndex(null);
-      } else if (e.key === 'ArrowLeft') {
-        setLightboxIndex((prev) =>
-          prev === null ? null : (prev - 1 + filteredItems.length) % filteredItems.length,
-        );
-      } else if (e.key === 'ArrowRight') {
-        setLightboxIndex((prev) => (prev === null ? null : (prev + 1) % filteredItems.length));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        scrollToSlide(lightboxIndex - 1);
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        scrollToSlide(lightboxIndex + 1);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [filteredItems.length, lightboxIndex]);
+
+  const handleLightboxScroll = () => {
+    const container = scrollContainerRef.current;
+    if (!container || container.clientHeight === 0 || filteredItems.length === 0) return;
+    const viewportMid = container.scrollTop + container.clientHeight / 2;
+    let closestIdx = 0;
+    let minDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < filteredItems.length; i += 1) {
+      const el = slideRefs.current[i];
+      if (!el) continue;
+      const elMid = el.offsetTop + el.offsetHeight / 2;
+      const dist = Math.abs(elMid - viewportMid);
+      if (dist < minDist) {
+        minDist = dist;
+        closestIdx = i;
+      }
+    }
+    if (closestIdx !== lightboxIndex) {
+      setLightboxIndex(closestIdx);
+    }
+  };
 
   const handleSelectFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = Array.from(e.target.files ?? []);
@@ -390,6 +455,7 @@ export function SpaceAlbumTab() {
 
       {/* Lightbox Portal */}
       {activeItem &&
+        lightboxIndex !== null &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
@@ -401,7 +467,12 @@ export function SpaceAlbumTab() {
             {/* Top Bar */}
             <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-tertiary">{activeItem.albumName}</p>
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-sm font-semibold text-tertiary">{activeItem.albumName}</p>
+                  <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-secondary">
+                    {lightboxIndex + 1} / {filteredItems.length}
+                  </span>
+                </div>
                 <p className="truncate text-xs text-on-surface-variant">
                   Đăng bởi {getPartnerName(activeItem.author)} ·{' '}
                   {new Date(activeItem.createdAt).toLocaleDateString('vi-VN')}
@@ -418,98 +489,124 @@ export function SpaceAlbumTab() {
               </button>
             </div>
 
-            {/* Media Viewport */}
-            <div className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-2 sm:px-14">
-              {filteredItems.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="Mục trước"
-                  onClick={() =>
-                    setLightboxIndex((prev) =>
-                      prev === null ? null : (prev - 1 + filteredItems.length) % filteredItems.length,
-                    )
+            {/* Vertical Scrollable Media Viewport (click outside media closes) */}
+            <div className="relative flex flex-1 overflow-hidden">
+              <div
+                ref={scrollContainerRef}
+                onScroll={handleLightboxScroll}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) {
+                    setLightboxIndex(null);
                   }
-                  className="absolute left-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/55 text-tertiary transition hover:bg-white/20"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-              )}
-
-              {activeItem.mediaType === 'video' ? (
-                <video
-                  key={activeItem.id}
-                  src={activeItem.publicUrl}
-                  poster={activeItem.thumbnailUrl}
-                  controls
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                  className="max-h-[72vh] max-w-full rounded-2xl border border-white/15 bg-black shadow-2xl"
-                />
-              ) : (
-                <img
-                  key={activeItem.id}
-                  src={activeItem.publicUrl}
-                  alt={activeItem.albumName}
-                  className="max-h-[72vh] max-w-full rounded-2xl object-contain shadow-2xl"
-                />
-              )}
+                }}
+                className="warm-scroll h-full w-full snap-y snap-mandatory overflow-y-auto px-4 py-2 sm:px-14"
+              >
+                {filteredItems.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    ref={(el) => {
+                      slideRefs.current[idx] = el;
+                    }}
+                    data-testid={`album-lightbox-slide-${idx}`}
+                    onClick={(e) => {
+                      if (e.target === e.currentTarget) {
+                        setLightboxIndex(null);
+                      }
+                    }}
+                    className="flex h-full min-h-full w-full snap-center items-center justify-center py-3"
+                  >
+                    {item.mediaType === 'video' ? (
+                      <video
+                        ref={(el) => {
+                          videoRefs.current[item.id] = el;
+                        }}
+                        src={item.publicUrl}
+                        poster={item.thumbnailUrl}
+                        controls
+                        autoPlay={idx === lightboxIndex}
+                        playsInline
+                        preload="metadata"
+                        onClick={(e) => e.stopPropagation()}
+                        className="max-h-[72vh] max-w-full rounded-2xl border border-white/15 bg-black shadow-2xl"
+                      />
+                    ) : (
+                      <img
+                        src={item.publicUrl}
+                        alt={item.albumName}
+                        onClick={(e) => e.stopPropagation()}
+                        className="max-h-[72vh] max-w-full select-none rounded-2xl object-contain shadow-2xl"
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
 
               {filteredItems.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="Mục tiếp theo"
-                  onClick={() =>
-                    setLightboxIndex((prev) =>
-                      prev === null ? null : (prev + 1) % filteredItems.length,
-                    )
-                  }
-                  className="absolute right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/55 text-tertiary transition hover:bg-white/20"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
+                <div className="pointer-events-none absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2">
+                  <button
+                    type="button"
+                    aria-label="Mục trước"
+                    onClick={() => scrollToSlide(lightboxIndex - 1)}
+                    className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/55 text-tertiary transition hover:bg-white/20"
+                  >
+                    <ChevronUp className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Mục tiếp theo"
+                    onClick={() => scrollToSlide(lightboxIndex + 1)}
+                    className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/55 text-tertiary transition hover:bg-white/20"
+                  >
+                    <ChevronDown className="h-5 w-5" />
+                  </button>
+                </div>
               )}
             </div>
 
             {/* Bottom Actions */}
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 bg-black/50 px-4 py-3 sm:px-6">
-              <button
-                type="button"
-                onClick={() => void handleDownload(activeItem)}
-                disabled={downloadingId === activeItem.id}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-tertiary transition hover:bg-white/20 disabled:opacity-60"
-              >
-                {downloadingId === activeItem.id ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                <span>Tải về</span>
-              </button>
-
-              {activeItem.mediaType === 'image' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/50 px-4 py-3 sm:px-6">
+              <p className="text-[11px] text-on-surface-variant">
+                Lướt xuống để xem ảnh tiếp · Chạm ngoài ảnh để đóng
+              </p>
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    requireWriteAccess(() => {
-                      setCustomBackground(activeItem.publicUrl);
-                    })
-                  }
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-primary/45 bg-primary/20 px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/30"
+                  onClick={() => void handleDownload(activeItem)}
+                  disabled={downloadingId === activeItem.id}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-tertiary transition hover:bg-white/20 disabled:opacity-60"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Đặt làm nền</span>
+                  {downloadingId === activeItem.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  <span>Tải về</span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => requireWriteAccess(() => handleDelete(activeItem))}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/15 px-3.5 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Xoá</span>
-              </button>
+                {activeItem.mediaType === 'image' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      requireWriteAccess(() => {
+                        setCustomBackground(activeItem.publicUrl);
+                      })
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-primary/45 bg-primary/20 px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/30"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Đặt làm nền</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => requireWriteAccess(() => handleDelete(activeItem))}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/15 px-3.5 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Xoá</span>
+                </button>
+              </div>
             </div>
           </div>,
           document.body,
