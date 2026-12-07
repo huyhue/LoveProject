@@ -2,6 +2,8 @@ import { ChatMessage, ChatReactions, LoveJarCategory, PersonaId } from '../types
 import { dataUrlToBlob, uploadToCloudinarySigned } from './albumMediaService';
 import { getLocalDateKey } from './dateCalculator';
 import { compressImageFile } from './imageCompressor';
+import { MiniGameCardData } from './chatGameService';
+import { formatVnd, MomoCardData } from './momoService';
 import { getCurrentTimeHHmm, resolveInitialTargetDate } from './reminderService';
 import { requestAlbumUploadUrlDb } from './supabaseRepository';
 
@@ -36,7 +38,7 @@ export function getCoupleMoodOption(moodId?: CoupleMoodId | null): CoupleMoodOpt
   return COUPLE_CHAT_MOODS.find((m) => m.id === moodId) ?? null;
 }
 
-export type ChatCardKind = 'watch_party' | 'short_feed' | 'love_jar' | 'wheel';
+export type ChatCardKind = 'watch_party' | 'short_feed' | 'love_jar' | 'wheel' | 'momo' | 'minigame';
 
 export interface ChatCardPayload {
   kind: ChatCardKind;
@@ -44,6 +46,8 @@ export interface ChatCardPayload {
   subtitle: string;
   slipCategory?: LoveJarCategory;
   slipId?: string;
+  momo?: MomoCardData;
+  minigame?: MiniGameCardData;
 }
 
 const CHAT_CARD_PREFIX = '[[LOVE_CARD]]';
@@ -62,7 +66,9 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
       (parsed.kind !== 'watch_party' &&
         parsed.kind !== 'short_feed' &&
         parsed.kind !== 'love_jar' &&
-        parsed.kind !== 'wheel') ||
+        parsed.kind !== 'wheel' &&
+        parsed.kind !== 'momo' &&
+        parsed.kind !== 'minigame') ||
       typeof parsed.title !== 'string' ||
       typeof parsed.subtitle !== 'string'
     ) {
@@ -74,6 +80,8 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
       subtitle: parsed.subtitle,
       slipCategory: parsed.slipCategory,
       slipId: parsed.slipId,
+      momo: parsed.momo,
+      minigame: parsed.minigame,
     };
   } catch {
     return null;
@@ -83,6 +91,14 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
 export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaUrl'>): string {
   const card = parseChatCardContent(msg.content);
   if (card) {
+    if (card.kind === 'momo' && card.momo) {
+      return `💸 ${card.title} (${formatVnd(card.momo.amount)})`;
+    }
+    if (card.kind === 'minigame' && card.minigame) {
+      const gIcon =
+        card.minigame.game === 'coin' ? '🪙' : card.minigame.game === 'dice' ? '🎲' : '✌️';
+      return `${gIcon} ${card.title}`;
+    }
     const icon =
       card.kind === 'watch_party'
         ? '🎬'
@@ -90,7 +106,11 @@ export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaU
           ? '📱'
           : card.kind === 'love_jar'
             ? '💌'
-            : '🎡';
+            : card.kind === 'momo'
+              ? '💸'
+              : card.kind === 'minigame'
+                ? '🎮'
+                : '🎡';
     return `${icon} ${card.title}`;
   }
   if (msg.mediaUrl && !msg.content) return '[Hình ảnh]';

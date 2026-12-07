@@ -504,34 +504,33 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
                       className="glass-card flex flex-col gap-4 rounded-card p-4 sm:flex-row sm:p-5"
                     >
                       {photos.length > 0 && (
-                        <div className="flex shrink-0 flex-col gap-2 sm:w-52">
-                          <button
-                            type="button"
-                            onClick={() => setLightboxImage({ src: photos[0], title: mem.title })}
-                            className="group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-white/15"
-                          >
-                            <img
-                              src={photos[0]}
-                              alt={mem.title}
-                              className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                            />
-                            <span className="absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-tertiary backdrop-blur-sm">
-                              <Expand className="h-3.5 w-3.5" />
-                            </span>
-                          </button>
-                          {photos[1] && (
+                        <div
+                          data-testid={`memory-photos-${mem.id}`}
+                          className={`grid shrink-0 gap-2 ${
+                            photos.length === 2
+                              ? 'w-full grid-cols-2 sm:w-64'
+                              : 'w-full grid-cols-1 sm:w-52'
+                          }`}
+                        >
+                          {photos.map((photoSrc, photoIdx) => (
                             <button
+                              key={`${mem.id}-photo-${photoIdx}`}
                               type="button"
-                              onClick={() => setLightboxImage({ src: photos[1], title: mem.title })}
-                              className="group relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-white/15"
+                              onClick={() => setLightboxImage({ src: photoSrc, title: mem.title })}
+                              className={`group relative w-full overflow-hidden rounded-2xl border border-white/15 ${
+                                photos.length === 2 ? 'aspect-square' : 'aspect-[16/10]'
+                              }`}
                             >
                               <img
-                                src={photos[1]}
-                                alt={`${mem.title} 2`}
+                                src={photoSrc}
+                                alt={photoIdx === 0 ? mem.title : `${mem.title} ${photoIdx + 1}`}
                                 className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                               />
+                              <span className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-tertiary backdrop-blur-sm">
+                                <Expand className="h-3 w-3" />
+                              </span>
                             </button>
-                          )}
+                          ))}
                         </div>
                       )}
 

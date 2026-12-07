@@ -9,12 +9,14 @@ import {
   HardDrive,
   Heart,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Share,
   Smartphone,
   Trash2,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
@@ -23,6 +25,12 @@ import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { formatStorageSize, getAlbumCloudinaryUsage } from '../../services/albumMediaService';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
+import { compressImageFile } from '../../services/imageCompressor';
+import {
+  hasAnyPaymentMethod,
+  normalizeMomoLink,
+  VIETQR_BANKS,
+} from '../../services/momoService';
 import { exportBackupJson, parseBackupJson } from '../../services/storageService';
 import { CloudinaryUsageStats, fetchCloudinaryUsageDb } from '../../services/supabaseRepository';
 
@@ -32,14 +40,16 @@ export interface SettingsModalProps {
 }
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
-  const { isUnlocked, requireWriteAccess } = useAuthGate();
+  const { isUnlocked, activePersona, requireWriteAccess } = useAuthGate();
   const {
     state,
     spaceId,
     syncStatus,
     storageUsage,
+    getPartnerName,
     addCustomMilestone,
     deleteCustomMilestone,
+    updatePaymentProfile,
     importBackupState,
     resetToDemoState,
     showToast,
@@ -50,6 +60,24 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [msRepeat, setMsRepeat] = useState(true);
   const [cloudUsage, setCloudUsage] = useState<CloudinaryUsageStats | null>(null);
   const [loadingCloudUsage, setLoadingCloudUsage] = useState(false);
+
+  // Payment profile state for activePersona
+  const myPaymentProfile = state.theme.paymentProfiles?.[activePersona];
+  const [momoLinkDraft, setMomoLinkDraft] = useState('');
+  const [qrImageDraft, setQrImageDraft] = useState('');
+  const [bankBinDraft, setBankBinDraft] = useState('');
+  const [bankAccountDraft, setBankAccountDraft] = useState('');
+  const [bankAccountNameDraft, setBankAccountNameDraft] = useState('');
+  const qrUploadRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setMomoLinkDraft(myPaymentProfile?.momoLink ?? '');
+    setQrImageDraft(myPaymentProfile?.qrImageUrl ?? '');
+    setBankBinDraft(myPaymentProfile?.bankBin ?? '');
+    setBankAccountDraft(myPaymentProfile?.bankAccount ?? '');
+    setBankAccountNameDraft(myPaymentProfile?.bankAccountName ?? '');
+  }, [isOpen, myPaymentProfile]);
 
   const albumUsage = useMemo(
     () => getAlbumCloudinaryUsage(state.albumMedia ?? [], cloudUsage?.storageLimitBytes),
@@ -108,6 +136,39 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         yearlyRepeat: msRepeat,
       });
       setMsTitle('');
+    });
+  };
+
+  const handleSelectQrFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 600,
+        maxBytes: 120 * 1024,
+      });
+      setQrImageDraft(compressed);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Không đọc được ảnh QR.', 'error');
+    }
+  };
+
+  const handleSavePaymentProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = normalizeMomoLink(momoLinkDraft);
+    if (momoLinkDraft.trim() && !normalized) {
+      showToast('Link MoMo chưa hợp lệ (vd: https://me.momo.vn/...).', 'error');
+      return;
+    }
+    requireWriteAccess(() => {
+      updatePaymentProfile(activePersona, {
+        momoLink: normalized || undefined,
+        qrImageUrl: qrImageDraft || undefined,
+        bankBin: bankBinDraft || undefined,
+        bankAccount: bankAccountDraft.trim() || undefined,
+        bankAccountName: bankAccountNameDraft.trim() || undefined,
+      });
     });
   };
 
@@ -188,6 +249,112 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           <p className="text-[11px] text-on-surface-variant">
             Quy ước: Ngày bắt đầu được tính là Ngày 1 bên nhau.
           </p>
+        </div>
+
+        {/* 1.5 Couple MoMo & VietQR Receiving Profiles */}
+        <div className="glass-card space-y-4 rounded-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-pink-300">
+              <Wallet className="h-4 w-4 text-[#d82d8b]" />
+              Ví MoMo &amp; VietQR nhận tiền trong Chat
+            </h3>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {(['gia_huy', 'thanh_yen'] as const).map((p) => {
+                const ready = hasAnyPaymentMethod(state.theme.paymentProfiles?.[p]);
+                return (
+                  <span
+                    key={p}
+                    className={`rounded-full px-2.5 py-0.5 font-medium ${
+                      ready
+                        ? 'bg-emerald-500/15 text-emerald-200'
+                        : 'bg-white/10 text-on-surface-variant'
+                    }`}
+                  >
+                    {getPartnerName(p)}: {ready ? 'Đã cài' : 'Chưa cài'}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+
+          <form onSubmit={handleSavePaymentProfile} className="space-y-3">
+            <p className="text-xs text-on-surface-variant">
+              Cấu hình cho tài khoản đang mở khóa:{' '}
+              <strong className="text-tertiary">{getPartnerName(activePersona)}</strong>
+            </p>
+
+            <input
+              type="text"
+              value={momoLinkDraft}
+              onChange={(e) => setMomoLinkDraft(e.target.value)}
+              placeholder="Link nhận tiền MoMo cá nhân (vd: https://me.momo.vn/...)"
+              className="min-h-[40px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-[#d82d8b] focus:outline-none"
+            />
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <select
+                value={bankBinDraft}
+                onChange={(e) => setBankBinDraft(e.target.value)}
+                className="min-h-[40px] rounded-xl border border-white/15 bg-black/45 px-2.5 text-xs text-tertiary focus:border-[#d82d8b] focus:outline-none"
+              >
+                <option value="">-- Ngân hàng VietQR --</option>
+                {VIETQR_BANKS.map((b) => (
+                  <option key={b.bin} value={b.bin}>
+                    {b.code} · {b.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={bankAccountDraft}
+                onChange={(e) => setBankAccountDraft(e.target.value)}
+                placeholder="Số tài khoản nhận"
+                className="min-h-[40px] rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-[#d82d8b] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={bankAccountNameDraft}
+                onChange={(e) => setBankAccountNameDraft(e.target.value)}
+                placeholder="Tên chủ tài khoản"
+                className="min-h-[40px] rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-[#d82d8b] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <input
+                  ref={qrUploadRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleSelectQrFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => qrUploadRef.current?.click()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 text-xs font-medium text-tertiary transition hover:bg-white/15"
+                >
+                  <QrCode className="h-3.5 w-3.5 text-pink-300" />
+                  <span>{qrImageDraft ? 'Đổi ảnh QR MoMo' : 'Tải ảnh QR MoMo'}</span>
+                </button>
+                {qrImageDraft && (
+                  <img
+                    src={qrImageDraft}
+                    alt="QR MoMo xem trước"
+                    className="h-10 w-10 rounded-lg border border-white/15 bg-white object-contain"
+                  />
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#d82d8b] px-4 text-xs font-semibold text-white shadow transition hover:brightness-110"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                <span>Lưu thông tin MoMo</span>
+              </button>
+            </div>
+          </form>
         </div>
 
         {/* 2. Custom Milestones */}

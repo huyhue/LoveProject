@@ -129,7 +129,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             <button
               type="button"
               onClick={() => setMode('today')}
-              className={`min-h-[34px] rounded-full px-3.5 py-1 text-xs font-medium transition ${
+              className={`min-h-[34px] whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:px-3.5 sm:text-xs ${
                 mode === 'today' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
               }`}
             >
@@ -138,7 +138,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             <button
               type="button"
               onClick={() => setMode('reminders')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 mode === 'reminders'
                   ? 'bg-primary text-on-primary'
                   : 'text-on-surface-variant hover:text-tertiary'
@@ -150,7 +150,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             <button
               type="button"
               onClick={() => setMode('history')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition ${
+              className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 mode === 'history' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
               }`}
             >

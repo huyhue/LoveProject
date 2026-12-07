@@ -38,6 +38,19 @@ import {
   shouldSeekToTarget,
 } from '../watchPartyService';
 import {
+  getChatBubbleTheme,
+  getChatWallpaper,
+  resolveChatDisplayName,
+  resolveRpsOutcome,
+} from '../chatGameService';
+import {
+  buildVietQrUrl,
+  computeSplitBillShare,
+  formatVnd,
+  normalizeMomoLink,
+  summarizeMomoCards,
+} from '../momoService';
+import {
   countUnreadChatMessages,
   encodeChatCardContent,
   extractSuggestedReminderFromText,
@@ -526,5 +539,67 @@ describe('storageService & cryptoService', () => {
     const tomorrowDraft = extractSuggestedReminderFromText('Ngày mai 7:15 gọi anh dậy', baseNow);
     expect(tomorrowDraft.time).toBe('07:15');
     expect(tomorrowDraft.targetDate).toBe('2026-12-07');
+  });
+
+  it('normalizes MoMo links, computes 50/50 split bills, builds dynamic VietQR URLs, and summarizes transfers', () => {
+    expect(normalizeMomoLink('me.momo.vn/giahuy')).toBe('https://me.momo.vn/giahuy');
+    expect(normalizeMomoLink('https://me.momo.vn/thanhyen')).toBe('https://me.momo.vn/thanhyen');
+    expect(normalizeMomoLink('javascript:alert(1)')).toBe('');
+
+    expect(computeSplitBillShare(420_000)).toBe(210_000);
+    expect(formatVnd(210_000)).toBe('210.000đ');
+
+    const qr = buildVietQrUrl(
+      { bankBin: '970422', bankAccount: '0123456789', bankAccountName: 'GIA HUY' },
+      210_000,
+      'An lau',
+    );
+    expect(qr).toContain('https://img.vietqr.io/image/970422-0123456789-compact2.png');
+    expect(qr).toContain('amount=210000');
+    expect(qr).toContain('addInfo=An+lau');
+
+    const summary = summarizeMomoCards([
+      {
+        mode: 'split_bill',
+        amount: 210_000,
+        totalBillAmount: 420_000,
+        recipient: 'gia_huy',
+        note: 'Ăn lẩu',
+        status: 'received',
+      },
+      {
+        mode: 'lixi',
+        amount: 100_000,
+        recipient: 'thanh_yen',
+        note: 'Lì xì',
+        status: 'pending',
+      },
+    ]);
+    expect(summary.totalCount).toBe(2);
+    expect(summary.receivedAmount).toBe(210_000);
+    expect(summary.pendingOrSentAmount).toBe(100_000);
+    expect(summary.receivedByPersona.gia_huy).toBe(210_000);
+  });
+
+  it('resolves RPS mini-game winners and chat nicknames/themes cleanly', () => {
+    expect(resolveRpsOutcome({ gia_huy: 'rock' })).toEqual({ state: 'waiting' });
+    expect(resolveRpsOutcome({ gia_huy: 'paper', thanh_yen: 'paper' })).toEqual({ state: 'draw' });
+    expect(resolveRpsOutcome({ gia_huy: 'rock', thanh_yen: 'scissors' })).toEqual({
+      state: 'winner',
+      winner: 'gia_huy',
+    });
+    expect(resolveRpsOutcome({ gia_huy: 'scissors', thanh_yen: 'rock' })).toEqual({
+      state: 'winner',
+      winner: 'thanh_yen',
+    });
+
+    expect(
+      resolveChatDisplayName('thanh_yen', 'Thanh Yên', { nicknames: { thanh_yen: 'Em bé' } }),
+    ).toBe('Em bé');
+    expect(resolveChatDisplayName('gia_huy', 'Gia Huy', { nicknames: { gia_huy: '  ' } })).toBe(
+      'Gia Huy',
+    );
+    expect(getChatBubbleTheme('lavender').mineBubbleClass).toContain('bg-violet-400');
+    expect(getChatWallpaper('starry').label).toBe('Đêm sao tím');
   });
 });

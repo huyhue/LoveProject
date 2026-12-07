@@ -182,6 +182,24 @@ export interface MusicConfig {
   };
 }
 
+export interface CouplePaymentProfile {
+  momoLink?: string;
+  momoPhone?: string;
+  qrImageUrl?: string;
+  bankBin?: string;
+  bankAccount?: string;
+  bankAccountName?: string;
+}
+
+export type ChatBubbleThemeId = 'rose' | 'lavender' | 'ocean' | 'magenta' | 'amber';
+export type ChatWallpaperId = 'default' | 'starry' | 'sunset' | 'ocean_night' | 'blossom';
+
+export interface ChatCustomizationConfig {
+  nicknames?: Partial<Record<PersonaId, string>>;
+  bubbleTheme?: ChatBubbleThemeId;
+  wallpaper?: ChatWallpaperId;
+}
+
 export interface ThemeConfig {
   activeTheme: ThemeId;
   customBackgroundBase64?: string;
@@ -190,6 +208,8 @@ export interface ThemeConfig {
   blurAmount: number;
   enableParticles: boolean;
   particleEffect?: AmbientEffectType;
+  paymentProfiles?: Partial<Record<PersonaId, CouplePaymentProfile>>;
+  chatCustomization?: ChatCustomizationConfig;
 }
 
 export type AlbumMediaType = 'image' | 'video';

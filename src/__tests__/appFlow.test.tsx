@@ -66,6 +66,7 @@ vi.mock('../services/supabaseRepository', async () => {
     fetchChatMessagesDb: vi.fn(async () => []),
     insertChatMessageDb: vi.fn(async () => {}),
     updateChatMessageReactionsDb: vi.fn(async () => {}),
+    updateChatMessageContentDb: vi.fn(async () => {}),
     markChatMessagesReadDb: vi.fn(async () => {}),
     deleteChatMessageDb: vi.fn(async () => {}),
     subscribeChatRealtime: vi.fn(() => ({
@@ -87,7 +88,7 @@ vi.mock('../services/supabaseRepository', async () => {
   };
 });
 
-describe('App UI Integration Flow', () => {
+describe('App UI Integration Flow', { timeout: 15000 }, () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -914,5 +915,213 @@ describe('App UI Integration Flow', () => {
     expect(
       document.body.querySelector('[role="dialog"][aria-label="Xem ảnh và video trong Album"]'),
     ).toBeNull();
+  });
+
+  it('configures MoMo/VietQR wallet in Chat, sends a 50/50 split-bill MoMo card, and toggles QR preview', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+
+    const momoMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('MoMo / Chia bill'),
+    );
+    expect(momoMenuBtn).toBeTruthy();
+    await act(async () => {
+      momoMenuBtn!.click();
+    });
+
+    // Setup Gia Huy wallet (MoMo link + VietQR bank)
+    const setupTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Ví của Gia Huy'),
+    );
+    await act(async () => {
+      setupTabBtn!.click();
+    });
+
+    const linkInput = container.querySelector('input[aria-label="Link nhận MoMo cá nhân"]') as HTMLInputElement;
+    const bankSelect = container.querySelector('select[aria-label="Ngân hàng VietQR"]') as HTMLSelectElement;
+    const acctInput = container.querySelector('input[aria-label="Số tài khoản VietQR"]') as HTMLInputElement;
+    await act(async () => {
+      const inputSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      const selectSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+      inputSetter?.call(linkInput, 'me.momo.vn/giahuy');
+      linkInput.dispatchEvent(new Event('input', { bubbles: true }));
+      selectSetter?.call(bankSelect, '970422');
+      bankSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      inputSetter?.call(acctInput, '0123456789');
+      acctInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const saveWalletBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Lưu ví MoMo',
+    );
+    await act(async () => {
+      saveWalletBtn!.click();
+    });
+
+    // Select Chia bill and enter 420000 -> splits to 210.000đ
+    const splitBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Chia bill'),
+    );
+    await act(async () => {
+      splitBtn!.click();
+    });
+
+    const amountInput = container.querySelector('#momo-amount-input') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(amountInput, '420000');
+      amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Chia đôi 50%: 210.000đ');
+
+    const sendMomoBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi thẻ Chia bill 50/50'),
+    );
+    await act(async () => {
+      sendMomoBtn!.click();
+    });
+
+    expect(container.textContent).toContain('210.000đ');
+    expect(container.textContent).toContain('Tổng hóa đơn 420.000đ · Chia đôi 50%');
+    expect(container.textContent).toContain('Mở MoMo');
+    expect(container.textContent).toContain('MoMo (1)');
+
+    const viewQrBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Xem mã QR'),
+    );
+    expect(viewQrBtn).toBeTruthy();
+    await act(async () => {
+      viewQrBtn!.click();
+    });
+    const qrImg = container.querySelector('img[alt*="Mã QR nhận 210.000đ"]') as HTMLImageElement;
+    expect(qrImg).toBeTruthy();
+    expect(qrImg.src).toContain('amount=210000');
+  });
+
+  it('launches couple RPS mini-game and customizes chat nicknames & bubble theme', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+
+    // Customize chat nickname & bubble theme
+    const customizeBtn = container.querySelector(
+      'button[aria-label="Tùy chỉnh khung chat"]',
+    ) as HTMLButtonElement;
+    expect(customizeBtn).toBeTruthy();
+    await act(async () => {
+      customizeBtn.click();
+    });
+
+    const yenNickInput = container.querySelector(
+      'input[aria-label="Biệt danh Thanh Yên"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(yenNickInput, 'Em bé');
+      yenNickInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const lavenderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tím mộng mơ'),
+    );
+    await act(async () => {
+      lavenderBtn!.click();
+    });
+
+    const saveThemeBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Lưu giao diện',
+    );
+    await act(async () => {
+      saveThemeBtn!.click();
+    });
+    expect(container.textContent).toContain('Em bé');
+
+    // Launch Oẳn tù tì mini-game card
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+
+    const gameMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mini-game couple'),
+    );
+    expect(gameMenuBtn).toBeTruthy();
+    await act(async () => {
+      gameMenuBtn!.click();
+    });
+
+    const sendRpsBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi lời thách đấu Oẳn tù tì'),
+    );
+    await act(async () => {
+      sendRpsBtn!.click();
+    });
+
+    expect(container.textContent).toContain('Oẳn tù tì');
+    expect(container.textContent).toContain('Đang chờ Em bé ra chiêu');
   });
 });

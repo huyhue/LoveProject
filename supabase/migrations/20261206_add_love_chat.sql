@@ -41,6 +41,8 @@ CREATE POLICY "Unlocked delete chat messages"
   ON public.love_chat_messages FOR DELETE
   USING (public.is_space_unlocked(space_id));
 
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.love_chat_messages TO anon, authenticated, service_role;
+
 DO $$
 BEGIN
   IF NOT EXISTS (

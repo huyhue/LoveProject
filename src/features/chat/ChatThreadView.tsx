@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Loader2,
   LockOpen,
+  Palette,
   Pin,
   Plus,
   Reply,
@@ -16,11 +17,18 @@ import {
   Smartphone,
   Smile,
   Sparkles,
+  Swords,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
+import {
+  getChatBubbleTheme,
+  getChatWallpaper,
+  resolveChatDisplayName,
+} from '../../services/chatGameService';
 import {
   CHAT_REACTION_EMOJIS,
   ChatCardKind,
@@ -35,7 +43,13 @@ import {
   QUICK_LOVE_NUDGES,
   SuggestedReminderDraft,
 } from '../../services/chatService';
+import { formatVnd, summarizeMomoCards } from '../../services/momoService';
 import { ChatMessage } from '../../types/app';
+import { ChatCustomizePanel } from './ChatCustomizePanel';
+import { MiniGameCardBubble } from './MiniGameCardBubble';
+import { MiniGameLauncherPanel } from './MiniGameLauncherPanel';
+import { MomoCardBubble } from './MomoCardBubble';
+import { MomoChatPanel } from './MomoChatPanel';
 
 export interface ChatThreadViewProps {
   readonly compact?: boolean;
@@ -71,6 +85,20 @@ function getCardVisualMeta(kind: ChatCardKind) {
         cta: 'Mở Vòng quay',
         icon: Dices,
         accentClass: 'border-secondary/45 bg-secondary/15 text-secondary',
+      };
+    case 'momo':
+      return {
+        badge: 'MoMo Couple',
+        cta: 'Mở MoMo',
+        icon: Wallet,
+        accentClass: 'border-[#d82d8b]/45 bg-[#d82d8b]/15 text-tertiary',
+      };
+    case 'minigame':
+      return {
+        badge: 'Mini-game',
+        cta: 'Chơi ngay',
+        icon: Swords,
+        accentClass: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
       };
   }
 }
@@ -112,7 +140,25 @@ export function ChatThreadView({
   const [openReactionForId, setOpenReactionForId] = useState<string | null>(null);
   const [showMoodPicker, setShowMoodPicker] = useState(false);
   const [showCardMenu, setShowCardMenu] = useState(false);
+  const [showMomoComposer, setShowMomoComposer] = useState(false);
+  const [showGameLauncher, setShowGameLauncher] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showMomoSummary, setShowMomoSummary] = useState(false);
   const [reminderDraft, setReminderDraft] = useState<SuggestedReminderDraft | null>(null);
+
+  const chatCustomization = state.theme.chatCustomization;
+  const bubbleTheme = getChatBubbleTheme(chatCustomization?.bubbleTheme);
+  const wallpaper = getChatWallpaper(chatCustomization?.wallpaper);
+  const displayNameFor = (persona: 'gia_huy' | 'thanh_yen') =>
+    resolveChatDisplayName(persona, getPartnerName(persona), chatCustomization);
+
+  const momoSummary = useMemo(() => {
+    const cards = chatMessages
+      .map((m) => parseChatCardContent(m.content))
+      .filter((c): c is ChatCardPayload => Boolean(c && c.kind === 'momo' && c.momo))
+      .map((c) => c.momo!);
+    return summarizeMomoCards(cards);
+  }, [chatMessages]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -336,7 +382,7 @@ export function ChatThreadView({
                   : 'bg-white/30'
               }`}
             />
-            <span className="font-medium text-tertiary">{getPartnerName(partnerPersona)}</span>
+            <span className="font-medium text-tertiary">{displayNameFor(partnerPersona)}</span>
             <span className="text-[11px] text-on-surface-variant">
               {partnerTyping === partnerPersona
                 ? 'đang nhập...'
@@ -352,7 +398,18 @@ export function ChatThreadView({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {momoSummary.totalCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowMomoSummary((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-full border border-[#d82d8b]/45 bg-[#d82d8b]/15 px-2.5 py-1 text-[11px] font-medium text-pink-200 transition hover:bg-[#d82d8b]/25"
+              >
+                <Wallet className="h-3 w-3" />
+                <span>MoMo ({momoSummary.totalCount})</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowMoodPicker((prev) => !prev)}
@@ -375,6 +432,22 @@ export function ChatThreadView({
                 </>
               )}
             </button>
+
+            {!compact && (
+              <button
+                type="button"
+                onClick={() => setShowCustomize((prev) => !prev)}
+                aria-label="Tùy chỉnh khung chat"
+                title="Biệt danh & Giao diện Chat"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition ${
+                  showCustomize
+                    ? 'border-primary/60 bg-primary/20 text-primary'
+                    : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-tertiary'
+                }`}
+              >
+                <Palette className="h-3.5 w-3.5" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -412,11 +485,34 @@ export function ChatThreadView({
             })}
           </div>
         )}
+
+        {showMomoSummary && momoSummary.totalCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d82d8b]/35 bg-[#d82d8b]/10 px-3 py-2 text-[11px]">
+            <div>
+              <span className="font-semibold text-pink-200">Tổng hợp MoMo trong chat:</span>{' '}
+              <span className="text-tertiary">
+                Đã nhận {formatVnd(momoSummary.receivedAmount)}
+              </span>
+              {momoSummary.pendingOrSentAmount > 0 && (
+                <span className="text-on-surface-variant">
+                  {' '}
+                  · Chờ xác nhận {formatVnd(momoSummary.pendingOrSentAmount)}
+                </span>
+              )}
+            </div>
+            <div className="text-[10px] text-on-surface-variant">
+              {displayNameFor('gia_huy')}: {formatVnd(momoSummary.receivedByPersona.gia_huy)} ·{' '}
+              {displayNameFor('thanh_yen')}: {formatVnd(momoSummary.receivedByPersona.thanh_yen)}
+            </div>
+          </div>
+        )}
       </div>
+
+      {showCustomize && <ChatCustomizePanel onClose={() => setShowCustomize(false)} />}
 
       {/* Messages Stream */}
       <div
-        className={`flex-1 space-y-2.5 overflow-y-auto px-3 py-3 warm-scroll ${
+        className={`flex-1 space-y-2.5 overflow-y-auto px-3 py-3 warm-scroll ${wallpaper.containerClass} ${
           compact ? 'max-h-[280px] lg:h-[300px] lg:max-h-none' : ''
         }`}
       >
@@ -469,7 +565,7 @@ export function ChatThreadView({
                     <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/45 bg-gradient-to-r from-primary/25 to-secondary/20 px-3.5 py-1.5 text-xs font-medium text-tertiary shadow-sm">
                       <Sparkles className="h-3.5 w-3.5 text-primary" />
                       <span>
-                        {getPartnerName(msg.sender)}: {msg.content}
+                        {displayNameFor(msg.sender)}: {msg.content}
                       </span>
                       <span className="text-[10px] text-on-surface-variant">
                         {formatChatTime(msg.createdAt)}
@@ -483,7 +579,7 @@ export function ChatThreadView({
                     <div
                       className={`relative max-w-[84%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
                         isMine
-                          ? 'rounded-br-sm bg-primary text-on-primary'
+                          ? `rounded-br-sm ${bubbleTheme.mineBubbleClass}`
                           : 'rounded-bl-sm border border-white/15 bg-black/40 text-tertiary'
                       }`}
                     >
@@ -495,12 +591,24 @@ export function ChatThreadView({
                               : 'border-primary/60 bg-white/5 text-on-surface-variant'
                           }`}
                         >
-                          <p className="font-semibold">{getPartnerName(quoted.sender)}</p>
+                          <p className="font-semibold">{displayNameFor(quoted.sender)}</p>
                           <p className="truncate">{getChatMessagePreview(quoted)}</p>
                         </div>
                       )}
 
-                      {cardPayload && cardMeta && CardIcon ? (
+                      {cardPayload?.kind === 'momo' && cardPayload.momo ? (
+                        <MomoCardBubble
+                          messageId={msg.id}
+                          momo={cardPayload.momo}
+                          isMine={isMine}
+                        />
+                      ) : cardPayload?.kind === 'minigame' && cardPayload.minigame ? (
+                        <MiniGameCardBubble
+                          messageId={msg.id}
+                          minigame={cardPayload.minigame}
+                          isMine={isMine}
+                        />
+                      ) : cardPayload && cardMeta && CardIcon ? (
                         <div
                           className={`rounded-xl border p-2.5 ${
                             isMine
@@ -737,10 +845,37 @@ export function ChatThreadView({
         </form>
       )}
 
-      {/* Composer */}
-      <form onSubmit={handleSubmit} className="space-y-2 border-t border-white/10 bg-black/25 p-2.5">
+      {/* Bottom Panels & Composer */}
+      <div className="space-y-2 border-t border-white/10 bg-black/25 p-2.5">
+        {showMomoComposer && <MomoChatPanel onClose={() => setShowMomoComposer(false)} />}
+        {showGameLauncher && <MiniGameLauncherPanel onClose={() => setShowGameLauncher(false)} />}
+
         {showCardMenu && (
           <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-black/45 p-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowCardMenu(false);
+                setShowGameLauncher(false);
+                setShowMomoComposer(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-[#d82d8b]/50 bg-[#d82d8b]/20 px-2.5 py-2 text-left text-[11px] font-semibold text-pink-100 transition hover:bg-[#d82d8b]/30"
+            >
+              <Wallet className="h-3.5 w-3.5 shrink-0 text-pink-300" />
+              <span className="truncate">MoMo / Chia bill</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowCardMenu(false);
+                setShowMomoComposer(false);
+                setShowGameLauncher(true);
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/20 px-2.5 py-2 text-left text-[11px] font-semibold text-sky-100 transition hover:bg-sky-500/30"
+            >
+              <Swords className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+              <span className="truncate">Mini-game couple</span>
+            </button>
             <button
               type="button"
               onClick={() => void handleSendInteractiveCard('watch_party')}
@@ -776,6 +911,7 @@ export function ChatThreadView({
           </div>
         )}
 
+        <form onSubmit={handleSubmit} className="space-y-2">
         {replyTo && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-[11px]">
             <div className="min-w-0">
@@ -852,7 +988,7 @@ export function ChatThreadView({
             onChange={(e) => handleInputChange(e.target.value)}
             placeholder="Nhắn gì đó cho người thương..."
             maxLength={1000}
-            className="min-h-[38px] flex-1 rounded-full border border-white/15 bg-black/35 px-3.5 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none"
+            className="min-h-[38px] flex-1 rounded-full border border-white/15 bg-black/35 px-3.5 text-base text-tertiary placeholder:text-xs placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none sm:text-xs"
           />
 
           <button
@@ -868,7 +1004,8 @@ export function ChatThreadView({
             )}
           </button>
         </div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

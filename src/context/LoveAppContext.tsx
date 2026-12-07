@@ -9,9 +9,12 @@ import {
   encodeChatCardContent,
   getChatMessagePreview,
   mergeChatMessage,
+  parseChatCardContent,
   toggleChatReaction,
   uploadChatImageToCloudinary,
 } from '../services/chatService';
+import { RpsChoice } from '../services/chatGameService';
+import { formatVnd, MomoTransferStatus } from '../services/momoService';
 import { hashPasscode } from '../services/cryptoService';
 import {
   buildMomentPushPayload,
@@ -69,6 +72,7 @@ import {
   syncCareTemplatesDb,
   toggleMemoryHeartDb,
   togglePinDailyNoteDb,
+  updateChatMessageContentDb,
   updateChatMessageReactionsDb,
   updateChecklistCompletedByDb,
   updateCoupleSpaceDb,
@@ -82,7 +86,9 @@ import {
   ActivePanel,
   AlbumMediaItem,
   CareTemplateItem,
+  ChatCustomizationConfig,
   ChatMessage,
+  CouplePaymentProfile,
   CustomMilestone,
   LoveAppState,
   LoveJarCategory,
@@ -252,6 +258,8 @@ interface LoveAppContextValue {
     imageFile?: File;
   }) => Promise<void>;
   sendChatCard: (card: ChatCardPayload) => Promise<void>;
+  updateMomoCardStatus: (messageId: string, status: MomoTransferStatus) => void;
+  submitRpsChoice: (messageId: string, choice: RpsChoice) => void;
   sendChatNudge: (text?: string) => void;
   toggleMessageReaction: (messageId: string, emoji: string) => void;
   deleteChatMessage: (messageId: string) => void;
@@ -259,10 +267,12 @@ interface LoveAppContextValue {
   notifyChatTyping: (isTyping: boolean) => void;
   setChatViewportOpen: (isOpen: boolean) => void;
 
-  // Theme Customizer
+  // Theme Customizer, Couple Payment Profiles & Chat Personalization
   effectiveTheme: ThemeConfig;
   selectTheme: (themeId: ThemeId) => void;
   setCustomBackground: (imageBase64: string) => void;
+  updatePaymentProfile: (persona: PersonaId, profile: CouplePaymentProfile) => void;
+  updateChatCustomization: (patch: ChatCustomizationConfig) => void;
   updateThemeVisuals: (
     patch: Partial<
       Pick<
@@ -1895,6 +1905,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
               nextList = list.map((m) =>
                 m.id === evt.messageId ? { ...m, reactions: evt.reactions } : m,
               );
+            } else if (evt.type === 'update_content') {
+              nextList = list.map((m) =>
+                m.id === evt.messageId ? { ...m, content: evt.content } : m,
+              );
             } else if (evt.type === 'read') {
               nextList = list.map((m) =>
                 m.sender === evt.partnerSender && !m.readAt ? { ...m, readAt: evt.readAtIso } : m,
@@ -2139,6 +2153,106 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [activePersona, persistLocalUpdate, runRemoteMutation],
   );
 
+  const updateMomoCardStatus = useCallback(
+    (messageId: string, nextStatus: MomoTransferStatus) => {
+      const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
+      if (!target) return;
+      const parsed = parseChatCardContent(target.content);
+      if (!parsed || parsed.kind !== 'momo' || !parsed.momo) return;
+
+      const updatedCard: ChatCardPayload = {
+        ...parsed,
+        momo: {
+          ...parsed.momo,
+          status: nextStatus,
+          updatedBy: activePersona,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      const nextContent = encodeChatCardContent(updatedCard);
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          chatMessages: (prev.chatMessages ?? []).map((m) =>
+            m.id === messageId ? { ...m, content: nextContent } : m,
+          ),
+        }),
+        nextStatus === 'sent'
+          ? 'Đã đánh dấu đã chuyển MoMo!'
+          : 'Đã xác nhận đã nhận tiền ❤️',
+      );
+      chatRealtimeRef.current
+        ?.sendMessageSync({ type: 'update_content', messageId, content: nextContent })
+        .catch(() => {});
+      runRemoteMutation((sid, hash) =>
+        updateChatMessageContentDb(sid, hash, messageId, nextContent),
+      );
+
+      if (!partnerInChat) {
+        pushToPartner({
+          title:
+            nextStatus === 'sent'
+              ? `${getPartnerName(activePersona)} đã chuyển ${formatVnd(parsed.momo.amount)}`
+              : `${getPartnerName(activePersona)} đã nhận ${formatVnd(parsed.momo.amount)} ❤️`,
+          body: buildPushSnippet(parsed.momo.note || parsed.title),
+          tag: 'love-chat-momo-status',
+        });
+      }
+    },
+    [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
+  const submitRpsChoice = useCallback(
+    (messageId: string, choice: RpsChoice) => {
+      const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
+      if (!target) return;
+      const parsed = parseChatCardContent(target.content);
+      if (!parsed || parsed.kind !== 'minigame' || !parsed.minigame || parsed.minigame.game !== 'rps') {
+        return;
+      }
+      if (parsed.minigame.choices?.[activePersona]) return;
+
+      const nextChoices = {
+        ...(parsed.minigame.choices ?? {}),
+        [activePersona]: choice,
+      };
+      const updatedCard: ChatCardPayload = {
+        ...parsed,
+        minigame: {
+          ...parsed.minigame,
+          choices: nextChoices,
+        },
+      };
+      const nextContent = encodeChatCardContent(updatedCard);
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          chatMessages: (prev.chatMessages ?? []).map((m) =>
+            m.id === messageId ? { ...m, content: nextContent } : m,
+          ),
+        }),
+        'Đã ra lựa chọn Oẳn tù tì!',
+      );
+      chatRealtimeRef.current
+        ?.sendMessageSync({ type: 'update_content', messageId, content: nextContent })
+        .catch(() => {});
+      runRemoteMutation((sid, hash) =>
+        updateChatMessageContentDb(sid, hash, messageId, nextContent),
+      );
+
+      if (!partnerInChat) {
+        pushToPartner({
+          title: `${getPartnerName(activePersona)} đã ra chiêu Oẳn tù tì!`,
+          body: 'Mở khung Chat để xem kết quả thắng thua nhé!',
+          tag: 'love-chat-minigame',
+        });
+      }
+    },
+    [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
   const deleteChatMessage = useCallback(
     (messageId: string) => {
       const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
@@ -2215,6 +2329,56 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
     },
     [isUnlocked, persistLocalUpdate, runRemoteMutation],
+  );
+
+  const updatePaymentProfile = useCallback(
+    (persona: PersonaId, profile: CouplePaymentProfile) => {
+      const cleaned: CouplePaymentProfile = {
+        momoLink: profile.momoLink?.trim() || undefined,
+        momoPhone: profile.momoPhone?.trim() || undefined,
+        qrImageUrl: profile.qrImageUrl?.trim() || undefined,
+        bankBin: profile.bankBin?.trim() || undefined,
+        bankAccount: profile.bankAccount?.replace(/\s+/g, '').trim() || undefined,
+        bankAccountName: profile.bankAccountName?.trim() || undefined,
+      };
+      const nextTheme: ThemeConfig = {
+        ...stateRef.current.theme,
+        paymentProfiles: {
+          ...(stateRef.current.theme.paymentProfiles ?? {}),
+          [persona]: cleaned,
+        },
+      };
+      persistLocalUpdate(
+        (prev) => ({ ...prev, theme: nextTheme }),
+        `Đã lưu thông tin nhận MoMo/QR của ${getPartnerName(persona)}!`,
+      );
+      runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+    },
+    [getPartnerName, persistLocalUpdate, runRemoteMutation],
+  );
+
+  const updateChatCustomization = useCallback(
+    (patch: ChatCustomizationConfig) => {
+      const prevCustom = stateRef.current.theme.chatCustomization ?? {};
+      const nextCustom: ChatCustomizationConfig = {
+        ...prevCustom,
+        ...patch,
+        nicknames: {
+          ...(prevCustom.nicknames ?? {}),
+          ...(patch.nicknames ?? {}),
+        },
+      };
+      const nextTheme: ThemeConfig = {
+        ...stateRef.current.theme,
+        chatCustomization: nextCustom,
+      };
+      persistLocalUpdate(
+        (prev) => ({ ...prev, theme: nextTheme }),
+        'Đã lưu giao diện & biệt danh khung chat!',
+      );
+      runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+    },
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   // Settings & Backup
@@ -2402,6 +2566,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         setMyChatMood,
         sendChatMessage,
         sendChatCard,
+        updateMomoCardStatus,
+        submitRpsChoice,
         sendChatNudge,
         toggleMessageReaction,
         deleteChatMessage,
@@ -2411,6 +2577,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         effectiveTheme,
         selectTheme,
         setCustomBackground,
+        updatePaymentProfile,
+        updateChatCustomization,
         updateThemeVisuals,
         updateProfile,
         addCustomMilestone,

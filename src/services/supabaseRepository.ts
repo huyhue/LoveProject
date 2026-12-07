@@ -1233,6 +1233,15 @@ function isMissingOptionalTableError(message: string, tableName: string): boolea
   );
 }
 
+function formatChatTableError(message: string): Error {
+  if (message.includes('permission denied') && message.includes('love_chat_messages')) {
+    return new Error(
+      'Bảng love_chat_messages chưa có quyền GRANT cho anon/authenticated. Hãy chạy file supabase/migrations/20261207_fix_love_chat_grants.sql trong Supabase SQL Editor.',
+    );
+  }
+  return new Error(message);
+}
+
 export async function insertReminderDb(
   spaceId: string,
   passcodeHash: string,
@@ -1642,7 +1651,7 @@ export async function insertChatMessageDb(
     created_at: message.createdAt,
   });
   if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
-    throw new Error(error.message);
+    throw formatChatTableError(error.message);
   }
 }
 
@@ -1659,7 +1668,24 @@ export async function updateChatMessageReactionsDb(
     .eq('space_id', spaceId)
     .eq('id', messageId);
   if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
-    throw new Error(error.message);
+    throw formatChatTableError(error.message);
+  }
+}
+
+export async function updateChatMessageContentDb(
+  spaceId: string,
+  passcodeHash: string,
+  messageId: string,
+  content: string,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { error } = await client
+    .from('love_chat_messages')
+    .update({ content })
+    .eq('space_id', spaceId)
+    .eq('id', messageId);
+  if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
+    throw formatChatTableError(error.message);
   }
 }
 
@@ -1677,7 +1703,7 @@ export async function markChatMessagesReadDb(
     .eq('sender', partnerSender)
     .is('read_at', null);
   if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
-    throw new Error(error.message);
+    throw formatChatTableError(error.message);
   }
 }
 
@@ -1693,13 +1719,14 @@ export async function deleteChatMessageDb(
     .eq('space_id', spaceId)
     .eq('id', messageId);
   if (error && !isMissingOptionalTableError(error.message, 'love_chat_messages')) {
-    throw new Error(error.message);
+    throw formatChatTableError(error.message);
   }
 }
 
 export type ChatBroadcastSyncEvent =
   | { type: 'insert'; message: ChatMessage }
   | { type: 'react'; messageId: string; reactions: ChatReactions }
+  | { type: 'update_content'; messageId: string; content: string }
   | { type: 'read'; partnerSender: PersonaId; readAtIso: string }
   | { type: 'delete'; messageId: string };
 
