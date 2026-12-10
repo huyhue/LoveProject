@@ -15,6 +15,7 @@ import { SpaceAlbumModal } from './features/music-player/SpaceAlbumModal';
 import { PasscodeModal } from './features/settings/PasscodeModal';
 import { SettingsModal } from './features/settings/SettingsModal';
 import { DecisionWheelModal } from './features/wheel/DecisionWheelModal';
+import { resolveCoupleAtmosphere } from './services/moodAtmosphereService';
 
 function LoveSpaceShell() {
   const { isUnlocked, activePersona, openPasscodeModal, lock } = useAuthGate();
@@ -34,6 +35,9 @@ function LoveSpaceShell() {
     shortFeedSync,
     unreadChatCount,
     onlinePersonas,
+    myChatMood,
+    partnerChatMood,
+    todayDeepTalk,
     nudgePulseAt,
     nextTrack,
     toast,
@@ -45,6 +49,10 @@ function LoveSpaceShell() {
   const todayNotes = state.dailyLogs[todayKey]?.notes ?? [];
   const partnerPersona = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
   const isPartnerOnline = onlinePersonas.includes(partnerPersona);
+  const coupleAtmosphere = resolveCoupleAtmosphere({
+    myMood: myChatMood,
+    partnerMood: partnerChatMood,
+  });
 
   useEffect(() => {
     if (!nudgePulseAt) return;
@@ -55,7 +63,7 @@ function LoveSpaceShell() {
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden">
-      <AmbientBackground theme={effectiveTheme} />
+      <AmbientBackground theme={effectiveTheme} moodPreset={coupleAtmosphere.preset} />
 
       <ToastBanner toast={toast} onDismiss={dismissToast} />
 
@@ -80,12 +88,17 @@ function LoveSpaceShell() {
           todayNotes={todayNotes}
           reminders={state.reminders}
           watchParty={watchParty}
+          todayDeepTalk={todayDeepTalk}
+          myChatMood={myChatMood}
+          partnerChatMood={partnerChatMood}
+          activePersona={activePersona}
           now={now}
           getPartnerName={getPartnerName}
           onOpenDailyCare={() => openFeaturePanel('daily_care', 'today')}
           onOpenReminders={() => openFeaturePanel('daily_care', 'reminders')}
           onOpenWheel={() => openFeaturePanel('wheel')}
           onOpenWatchParty={() => openFeaturePanel('music_watch', 'movie')}
+          onOpenChat={() => setActivePanel('chat')}
         />
       </main>
 

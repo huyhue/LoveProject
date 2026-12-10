@@ -45,13 +45,32 @@ export type ChatCardKind =
   | 'wheel'
   | 'momo'
   | 'minigame'
-  | 'ai_gemini';
+  | 'ai_gemini'
+  | 'monthly_recap';
 
 export interface GeminiCardData {
   prompt: string;
   reply: string;
   model?: string;
   requestedBy?: PersonaId;
+}
+
+export interface RecapCardData {
+  monthKey: string;
+  monthLabel: string;
+  totalMessages: number;
+  messagesByPersona: Record<PersonaId, number>;
+  newAlbumPhotos: number;
+  newAlbumVideos: number;
+  momoCount: number;
+  momoTotalAmount: number;
+  momoSplitAmount: number;
+  memoriesCount: number;
+  daysTogether: number;
+  summaryText: string;
+  aiGenerated?: boolean;
+  model?: string;
+  createdBy?: PersonaId;
 }
 
 export interface ChatCardPayload {
@@ -63,7 +82,30 @@ export interface ChatCardPayload {
   momo?: MomoCardData;
   minigame?: MiniGameCardData;
   ai?: GeminiCardData;
+  recap?: RecapCardData;
 }
+
+const VALID_CARD_KINDS = new Set<ChatCardKind>([
+  'watch_party',
+  'short_feed',
+  'love_jar',
+  'wheel',
+  'momo',
+  'minigame',
+  'ai_gemini',
+  'monthly_recap',
+]);
+
+const CARD_PREVIEW_ICONS: Record<ChatCardKind, string> = {
+  watch_party: '🎬',
+  short_feed: '📱',
+  love_jar: '💌',
+  wheel: '🎡',
+  momo: '💸',
+  minigame: '🎮',
+  ai_gemini: '✨',
+  monthly_recap: '📊',
+};
 
 const CHAT_CARD_PREFIX = '[[LOVE_CARD]]';
 
@@ -85,13 +127,8 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
     const parsed = JSON.parse(raw) as Partial<ChatCardPayload>;
     if (
       !parsed ||
-      (parsed.kind !== 'watch_party' &&
-        parsed.kind !== 'short_feed' &&
-        parsed.kind !== 'love_jar' &&
-        parsed.kind !== 'wheel' &&
-        parsed.kind !== 'momo' &&
-        parsed.kind !== 'minigame' &&
-        parsed.kind !== 'ai_gemini') ||
+      !parsed.kind ||
+      !VALID_CARD_KINDS.has(parsed.kind) ||
       typeof parsed.title !== 'string' ||
       typeof parsed.subtitle !== 'string'
     ) {
@@ -106,6 +143,7 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
       momo: parsed.momo,
       minigame: parsed.minigame,
       ai: parsed.ai,
+      recap: parsed.recap,
     };
   } catch {
     return null;
@@ -126,20 +164,10 @@ export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaU
     if (card.kind === 'ai_gemini' && card.ai) {
       return `✨ Gemini: ${card.ai.reply.slice(0, 70)}`;
     }
-    const icon =
-      card.kind === 'watch_party'
-        ? '🎬'
-        : card.kind === 'short_feed'
-          ? '📱'
-          : card.kind === 'love_jar'
-            ? '💌'
-            : card.kind === 'momo'
-              ? '💸'
-              : card.kind === 'minigame'
-                ? '🎮'
-                : card.kind === 'ai_gemini'
-                  ? '✨'
-                  : '🎡';
+    if (card.kind === 'monthly_recap' && card.recap) {
+      return `📊 Recap ${card.recap.monthLabel}: ${card.recap.totalMessages} tin · ${card.recap.newAlbumPhotos + card.recap.newAlbumVideos} ảnh/video`;
+    }
+    const icon = CARD_PREVIEW_ICONS[card.kind] ?? '🎡';
     return `${icon} ${card.title}`;
   }
   if (msg.mediaUrl && !msg.content) return '[Hình ảnh]';

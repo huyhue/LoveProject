@@ -2,6 +2,7 @@ import { memo } from 'react';
 import {
   AlarmClock,
   ArrowUpRight,
+  CalendarHeart,
   CheckCheck,
   Dices,
   Film,
@@ -26,6 +27,7 @@ import { ChatMessage, PersonaId } from '../../types/app';
 import { GeminiCardBubble } from './GeminiCardBubble';
 import { MiniGameCardBubble } from './MiniGameCardBubble';
 import { MomoCardBubble } from './MomoCardBubble';
+import { MonthlyRecapCardBubble } from './MonthlyRecapCardBubble';
 
 export function getCardVisualMeta(kind: ChatCardKind) {
   switch (kind) {
@@ -77,6 +79,13 @@ export function getCardVisualMeta(kind: ChatCardKind) {
         cta: 'Xem',
         icon: Sparkles,
         accentClass: 'border-violet-400/45 bg-violet-500/15 text-violet-200',
+      };
+    case 'monthly_recap':
+      return {
+        badge: 'Recap Tháng',
+        cta: 'Xem',
+        icon: CalendarHeart,
+        accentClass: 'border-amber-300/45 bg-amber-400/15 text-amber-100',
       };
   }
 }
@@ -134,6 +143,8 @@ export const ChatMessageItem = memo(function ChatMessageItem({
 }: ChatMessageItemProps) {
   const reactionList = Object.entries(msg.reactions ?? {}).filter(([, v]) => Boolean(v));
   const isAiCard = Boolean(cardPayload?.kind === 'ai_gemini' && cardPayload.ai);
+  const isRecapCard = Boolean(cardPayload?.kind === 'monthly_recap' && cardPayload.recap);
+  const isShowcaseCard = isAiCard || isRecapCard;
   const cardMeta = cardPayload ? getCardVisualMeta(cardPayload.kind) : null;
   const CardIcon = cardMeta?.icon;
 
@@ -167,19 +178,19 @@ export const ChatMessageItem = memo(function ChatMessageItem({
       ) : (
         <div
           className={`group flex flex-col ${
-            isAiCard ? 'items-start' : isMine ? 'items-end' : 'items-start'
+            isShowcaseCard ? 'items-start' : isMine ? 'items-end' : 'items-start'
           }`}
         >
           <div
             className={`relative max-w-[84%] rounded-2xl text-xs leading-relaxed ${
-              isAiCard
+              isShowcaseCard
                 ? 'p-0'
                 : isMine
                   ? `rounded-br-sm px-3.5 py-2 ${mineBubbleClass}`
                   : 'rounded-bl-sm border border-white/15 bg-black/40 px-3.5 py-2 text-tertiary'
             }`}
           >
-            {quoted && !isAiCard && (
+            {quoted && !isShowcaseCard && (
               <button
                 type="button"
                 onClick={() => onJumpToMessage(quoted.id)}
@@ -198,6 +209,12 @@ export const ChatMessageItem = memo(function ChatMessageItem({
               <GeminiCardBubble
                 messageId={msg.id}
                 ai={cardPayload.ai}
+                compact={compact}
+              />
+            ) : cardPayload?.kind === 'monthly_recap' && cardPayload.recap ? (
+              <MonthlyRecapCardBubble
+                messageId={msg.id}
+                recap={cardPayload.recap}
                 compact={compact}
               />
             ) : cardPayload?.kind === 'momo' && cardPayload.momo ? (

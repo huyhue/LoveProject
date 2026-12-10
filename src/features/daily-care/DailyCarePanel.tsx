@@ -19,6 +19,7 @@ import { useLoveApp } from '../../context/LoveAppContext';
 import { formatDisplayDate } from '../../services/dateCalculator';
 import { CareTemplateItem, MoodTag } from '../../types/app';
 import { RemindersTabContent } from '../reminders/RemindersPanel';
+import { DailyDeepTalkCard } from './DailyDeepTalkCard';
 
 export interface DailyCarePanelProps {
   readonly isOpen: boolean;
@@ -80,6 +81,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
       : sortedHistoryDates.find((d) => d !== todayKey) ?? sortedHistoryDates[0] ?? todayKey;
 
   const historyRecord = state.dailyLogs[activeHistoryKey];
+  const historyDeepTalk = state.theme.deepTalkByDate?.[activeHistoryKey];
 
   const handleSendNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,8 +171,10 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
       {mode === 'reminders' ? (
         <RemindersTabContent />
       ) : mode === 'today' ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left: Daily Love Note Composer & Feed */}
+        <div className="space-y-6">
+          <DailyDeepTalkCard />
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left: Daily Love Note Composer & Feed */}
           <div className="space-y-5 lg:col-span-6">
             <form onSubmit={handleSendNote} className="glass-card rounded-card p-4 sm:p-5">
               <div className="mb-3 flex items-center justify-between">
@@ -559,6 +563,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             </div>
           </div>
         </div>
+        </div>
       ) : (
         /* History Tab */
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
@@ -627,6 +632,30 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
                     )}
                   </div>
                 </div>
+
+                {historyDeepTalk && (
+                  <div className="glass-card rounded-card border border-violet-300/25 p-5">
+                    <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-200">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Câu hỏi Deep Talk ngày {formatDisplayDate(historyRecord.date)}
+                    </h4>
+                    <p className="font-display text-sm italic text-tertiary">
+                      &ldquo;{historyDeepTalk.question}&rdquo;
+                    </p>
+                    <div className="mt-3 space-y-1.5 text-xs">
+                      {(['gia_huy', 'thanh_yen'] as const).map((pid) => {
+                        const ans = historyDeepTalk.answers?.[pid];
+                        if (!ans?.text) return null;
+                        return (
+                          <div key={pid} className="rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+                            <span className="font-semibold text-primary">{getPartnerName(pid)}: </span>
+                            <span className="text-tertiary">{ans.text}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="glass-card rounded-card p-5">
                   <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-secondary">

@@ -16,6 +16,12 @@ import {
 } from '../services/chatService';
 import { RpsChoice } from '../services/chatGameService';
 import { formatVnd, MomoTransferStatus } from '../services/momoService';
+import {
+  buildMonthlyRecapFallbackSummary,
+  buildMonthlyRecapGeminiPrompt,
+  computeMonthlyRecap,
+  getLocalMonthKey,
+} from '../services/recapService';
 import { hashPasscode } from '../services/cryptoService';
 import {
   buildMomentPushPayload,
@@ -31,6 +37,13 @@ import {
   resolveInitialTargetDate,
   showLocalReminderNotification,
 } from '../services/reminderService';
+import {
+  buildDeepTalkGeminiPrompt,
+  cleanDeepTalkQuestionOutput,
+  mergeDeepTalkEntry,
+  pruneDeepTalkByDate,
+  resolveTodayDeepTalkEntry,
+} from '../services/deepTalkService';
 import { ensureTodayRecord } from '../services/rolloverService';
 import { createSeedState } from '../services/seedData';
 import { parseShortVideoUrl } from '../services/shortFeedService';
@@ -66,6 +79,7 @@ import {
   insertWheelOptionDb,
   markChatMessagesReadDb,
   resolveTikTokUrlDb,
+  saveDeepTalkEntryDb,
   ShortFeedChannelController,
   subscribeAndBroadcastShortFeed,
   subscribeAndBroadcastWatchParty,
@@ -92,6 +106,7 @@ import {
   ChatMessage,
   CouplePaymentProfile,
   CustomMilestone,
+  DailyDeepTalkEntry,
   LoveAppState,
   LoveJarCategory,
   LoveReminder,
@@ -253,6 +268,9 @@ interface LoveAppContextValue {
   myChatMood: CoupleMoodId | null;
   partnerChatMood: CoupleMoodId | null;
   isAskingGemini: boolean;
+  isGeneratingRecap: boolean;
+  todayDeepTalk: DailyDeepTalkEntry;
+  isRefreshingDeepTalk: boolean;
   nudgePulseAt: number;
   setMyChatMood: (mood: CoupleMoodId | null) => void;
   sendChatMessage: (payload: {
@@ -261,6 +279,10 @@ interface LoveAppContextValue {
     imageFile?: File;
   }) => Promise<void>;
   askGeminiInChat: (prompt: string, replyToId?: string) => Promise<void>;
+  sendMonthlyRecapToChat: (monthKey?: string) => Promise<void>;
+  refreshDailyDeepTalkQuestion: (forceNew?: boolean) => Promise<void>;
+  submitDeepTalkAnswer: (text: string) => Promise<void>;
+  shareDeepTalkToChat: () => Promise<void>;
   sendChatCard: (card: ChatCardPayload) => Promise<void>;
   updateMomoCardStatus: (messageId: string, status: MomoTransferStatus) => void;
   submitRpsChoice: (messageId: string, choice: RpsChoice) => void;
@@ -344,6 +366,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   myChatMoodRef.current = myChatMood;
   const [nudgePulseAt, setNudgePulseAt] = useState(0);
   const [isAskingGemini, setIsAskingGemini] = useState(false);
+  const [isGeneratingRecap, setIsGeneratingRecap] = useState(false);
+  const [isRefreshingDeepTalk, setIsRefreshingDeepTalk] = useState(false);
+  const attemptedAutoDeepTalkDatesRef = useRef<Set<string>>(new Set());
   const [isChatOpen, setIsChatOpen] = useState(false);
   const isChatOpenRef = useRef(false);
 
@@ -2102,6 +2127,112 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [activePersona, getPartnerName, passcodeHash, persistLocalUpdate, runRemoteMutation, showToast, spaceId],
   );
 
+  const sendMonthlyRecapToChat = useCallback(
+    async (monthKey?: string) => {
+      const targetMonth = monthKey || getLocalMonthKey(now);
+      const currentState = stateRef.current;
+      const stats = computeMonthlyRecap(currentState, targetMonth, now);
+      const partnerAName = currentState.profile.partnerAName;
+      const partnerBName = currentState.profile.partnerBName;
+
+      setIsGeneratingRecap(true);
+      let summaryText = '';
+      let aiGenerated = false;
+      let model: string | undefined;
+
+      try {
+        if (spaceId && passcodeHash) {
+          try {
+            const res = await askGeminiChatDb(spaceId, passcodeHash, {
+              prompt: buildMonthlyRecapGeminiPrompt(stats, { partnerAName, partnerBName }),
+              senderName: getPartnerName(activePersona),
+              partnerAName,
+              partnerBName,
+              history: [],
+            });
+            summaryText = res.reply.trim();
+            model = res.model;
+            aiGenerated = Boolean(summaryText);
+          } catch {
+            summaryText = '';
+          }
+        }
+
+        if (!summaryText) {
+          summaryText = buildMonthlyRecapFallbackSummary(stats, {
+            partnerAName,
+            partnerBName,
+          });
+        }
+
+        const recapCard: ChatCardPayload = {
+          kind: 'monthly_recap',
+          title: `Recap ${stats.monthLabel}`,
+          subtitle: summaryText,
+          recap: {
+            monthKey: stats.monthKey,
+            monthLabel: stats.monthLabel,
+            totalMessages: stats.totalMessages,
+            messagesByPersona: stats.messagesByPersona,
+            newAlbumPhotos: stats.newAlbumPhotos,
+            newAlbumVideos: stats.newAlbumVideos,
+            momoCount: stats.momoCount,
+            momoTotalAmount: stats.momoTotalAmount,
+            momoSplitAmount: stats.momoSplitAmount,
+            memoriesCount: stats.memoriesCount,
+            daysTogether: stats.daysTogether,
+            summaryText,
+            aiGenerated,
+            model,
+            createdBy: activePersona,
+          },
+        };
+
+        const message: ChatMessage = {
+          id: `recap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: activePersona,
+          messageType: 'text',
+          content: encodeChatCardContent(recapCard),
+          createdAt: new Date().toISOString(),
+        };
+
+        persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+          }),
+          aiGenerated
+            ? `Gemini đã viết xong Recap ${stats.monthLabel}!`
+            : `Đã gửi Recap ${stats.monthLabel} vào phòng chat!`,
+        );
+
+        chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+        runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
+
+        if (!partnerInChat) {
+          pushToPartner({
+            title: `Recap ${stats.monthLabel} của hai bạn`,
+            body: buildPushSnippet(summaryText),
+            tag: 'love-chat-recap',
+          });
+        }
+      } finally {
+        setIsGeneratingRecap(false);
+      }
+    },
+    [
+      activePersona,
+      getPartnerName,
+      now,
+      partnerInChat,
+      passcodeHash,
+      persistLocalUpdate,
+      pushToPartner,
+      runRemoteMutation,
+      spaceId,
+    ],
+  );
+
   const sendChatMessage = useCallback(
     async (payload: { content: string; replyToId?: string; imageFile?: File }) => {
       const trimmed = payload.content.trim();
@@ -2486,6 +2617,199 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [persistLocalUpdate, runRemoteMutation],
   );
 
+  const todayDeepTalk = useMemo(
+    () => resolveTodayDeepTalkEntry(state.theme.deepTalkByDate, todayKey),
+    [state.theme.deepTalkByDate, todayKey],
+  );
+
+  const refreshDailyDeepTalkQuestion = useCallback(
+    async (forceNew = false) => {
+      const existing = stateRef.current.theme.deepTalkByDate?.[todayKey];
+      const existingHasAnswers = Boolean(
+        existing && Object.keys(existing.answers ?? {}).length > 0,
+      );
+
+      if (existingHasAnswers) {
+        if (forceNew) {
+          showToast('Đã có người trả lời câu hỏi hôm nay rồi nhé!', 'info');
+        }
+        return;
+      }
+
+      if (!forceNew && existing?.source === 'gemini') {
+        return;
+      }
+
+      if (!spaceId || !passcodeHash) {
+        if (forceNew) {
+          showToast('Cần mở khóa mã bí mật và kết nối mạng để Gemini gợi ý câu mới.', 'error');
+        }
+        return;
+      }
+
+      setIsRefreshingDeepTalk(true);
+      try {
+        const recentQuestions = Object.entries(stateRef.current.theme.deepTalkByDate ?? {})
+          .sort(([a], [b]) => b.localeCompare(a))
+          .map(([, entry]) => entry.question)
+          .slice(0, 10);
+
+        const prompt = buildDeepTalkGeminiPrompt({
+          partnerAName: stateRef.current.profile.partnerAName,
+          partnerBName: stateRef.current.profile.partnerBName,
+          dateKey: todayKey,
+          recentQuestions,
+        });
+
+        const res = await askGeminiChatDb(spaceId, passcodeHash, {
+          prompt,
+          senderName: getPartnerName(activePersona),
+          partnerAName: stateRef.current.profile.partnerAName,
+          partnerBName: stateRef.current.profile.partnerBName,
+          history: [],
+        });
+
+        const cleanedQuestion = cleanDeepTalkQuestionOutput(res.reply);
+        if (!cleanedQuestion || cleanedQuestion.length < 8) {
+          throw new Error('Empty deep talk response');
+        }
+
+        // Re-check answers didn't arrive while waiting for Gemini
+        const latestExisting = stateRef.current.theme.deepTalkByDate?.[todayKey];
+        if (latestExisting && Object.keys(latestExisting.answers ?? {}).length > 0) {
+          return;
+        }
+
+        const nextEntry: DailyDeepTalkEntry = {
+          date: todayKey,
+          question: cleanedQuestion,
+          source: 'gemini',
+          model: res.model,
+          answers: {},
+          updatedAt: new Date().toISOString(),
+        };
+
+        persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            theme: {
+              ...prev.theme,
+              deepTalkByDate: pruneDeepTalkByDate({
+                ...(prev.theme.deepTalkByDate ?? {}),
+                [todayKey]: nextEntry,
+              }),
+            },
+          }),
+          forceNew ? 'Gemini đã gợi ý câu hỏi mới cho hôm nay!' : undefined,
+        );
+
+        runRemoteMutation((sid, hash) => saveDeepTalkEntryDb(sid, hash, nextEntry));
+      } catch {
+        if (forceNew) {
+          showToast('Chưa lấy được câu hỏi mới từ Gemini, thử lại sau nhé.', 'error');
+        }
+      } finally {
+        setIsRefreshingDeepTalk(false);
+      }
+    },
+    [
+      activePersona,
+      getPartnerName,
+      passcodeHash,
+      persistLocalUpdate,
+      runRemoteMutation,
+      showToast,
+      spaceId,
+      todayKey,
+    ],
+  );
+
+  // Automatically ask Gemini for a fresh Daily Deep Talk question once per new day when unlocked
+  useEffect(() => {
+    if (!isUnlocked || !spaceId || !passcodeHash) return;
+    if (attemptedAutoDeepTalkDatesRef.current.has(todayKey)) return;
+
+    const existing = state.theme.deepTalkByDate?.[todayKey];
+    const hasAnswers = Boolean(existing && Object.keys(existing.answers ?? {}).length > 0);
+    if (existing?.source === 'gemini' || hasAnswers) {
+      attemptedAutoDeepTalkDatesRef.current.add(todayKey);
+      return;
+    }
+
+    attemptedAutoDeepTalkDatesRef.current.add(todayKey);
+    void refreshDailyDeepTalkQuestion(false);
+  }, [
+    isUnlocked,
+    passcodeHash,
+    refreshDailyDeepTalkQuestion,
+    spaceId,
+    state.theme.deepTalkByDate,
+    todayKey,
+  ]);
+
+  const submitDeepTalkAnswer = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+
+      const base = resolveTodayDeepTalkEntry(stateRef.current.theme.deepTalkByDate, todayKey);
+      const nowIso = new Date().toISOString();
+      const incomingEntry: DailyDeepTalkEntry = {
+        ...base,
+        answers: {
+          ...base.answers,
+          [activePersona]: {
+            text,
+            answeredAt: nowIso,
+          },
+        },
+        updatedAt: nowIso,
+      };
+
+      persistLocalUpdate((prev) => {
+        const curMap = prev.theme.deepTalkByDate ?? {};
+        const merged = mergeDeepTalkEntry(curMap[todayKey], incomingEntry);
+        return {
+          ...prev,
+          theme: {
+            ...prev.theme,
+            deepTalkByDate: pruneDeepTalkByDate({
+              ...curMap,
+              [todayKey]: merged,
+            }),
+          },
+        };
+      }, 'Đã lưu câu trả lời Câu hỏi mỗi ngày!');
+
+      runRemoteMutation((sid, hash) => saveDeepTalkEntryDb(sid, hash, incomingEntry));
+
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} đã trả lời Câu hỏi mỗi ngày`,
+        body: 'Vào trả lời câu hỏi hôm nay để mở khóa xem đáp án của người thương nhé!',
+        tag: `deep-talk-${todayKey}`,
+      });
+    },
+    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation, todayKey],
+  );
+
+  const shareDeepTalkToChat = useCallback(async () => {
+    const entry = resolveTodayDeepTalkEntry(stateRef.current.theme.deepTalkByDate, todayKey);
+    const partnerA = getPartnerName('gia_huy');
+    const partnerB = getPartnerName('thanh_yen');
+    const ansA = entry.answers.gia_huy?.text;
+    const ansB = entry.answers.thanh_yen?.text;
+
+    const lines = [
+      `💬 Câu hỏi mỗi ngày (${formatDisplayDate(todayKey)}):`,
+      `“${entry.question}”`,
+    ];
+    if (ansA) lines.push(`• ${partnerA}: ${ansA}`);
+    if (ansB) lines.push(`• ${partnerB}: ${ansB}`);
+
+    await sendChatMessage({ content: lines.join('\n') });
+    showToast('Đã chia sẻ Câu hỏi mỗi ngày vào phòng chat!', 'success');
+  }, [getPartnerName, sendChatMessage, showToast, todayKey]);
+
   // Settings & Backup
   const updateProfile = useCallback(
     (patch: { partnerAName: string; partnerBName: string; startDate: string }) => {
@@ -2668,10 +2992,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         partnerChatMood:
           personaMoods[activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy'] ?? null,
         isAskingGemini,
+        isGeneratingRecap,
+        todayDeepTalk,
+        isRefreshingDeepTalk,
         nudgePulseAt,
         setMyChatMood,
         sendChatMessage,
         askGeminiInChat,
+        sendMonthlyRecapToChat,
+        refreshDailyDeepTalkQuestion,
+        submitDeepTalkAnswer,
+        shareDeepTalkToChat,
         sendChatCard,
         updateMomoCardStatus,
         submitRpsChoice,

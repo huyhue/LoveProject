@@ -7,6 +7,7 @@ import {
   ChatReactions,
   CustomMilestone,
   DailyChecklistItem,
+  DailyDeepTalkEntry,
   DailyLoveNote,
   DailyRecord,
   LoveAppState,
@@ -25,6 +26,7 @@ import {
   WheelOption,
 } from '../types/app';
 import { getLocalDateKey } from './dateCalculator';
+import { mergeDeepTalkEntry, pruneDeepTalkByDate } from './deepTalkService';
 import { createSeedState } from './seedData';
 import { loadAppState } from './storageService';
 import { getRealtimeClient, getSupabaseClient, SUPABASE_ANON_KEY, SUPABASE_URL } from './supabaseClient';
@@ -1923,4 +1925,36 @@ export async function askGeminiChatDb(
     reply: data.reply,
     model: data.model ?? 'gemini-3.8-flash',
   };
+}
+
+export async function saveDeepTalkEntryDb(
+  spaceId: string,
+  passcodeHash: string,
+  entry: DailyDeepTalkEntry,
+): Promise<void> {
+  const client = getSupabaseClient(passcodeHash);
+  const { data: row, error: fetchErr } = await client
+    .from('couple_spaces')
+    .select('theme_config')
+    .eq('id', spaceId)
+    .single();
+
+  if (fetchErr) {
+    throw new Error(fetchErr.message);
+  }
+
+  const currentTheme = (row?.theme_config ?? {}) as ThemeConfig;
+  const currentMap = currentTheme.deepTalkByDate ?? {};
+  const merged = mergeDeepTalkEntry(currentMap[entry.date], entry);
+  const nextMap = pruneDeepTalkByDate({
+    ...currentMap,
+    [entry.date]: merged,
+  });
+
+  await updateCoupleSpaceDb(spaceId, passcodeHash, {
+    theme_config: {
+      ...currentTheme,
+      deepTalkByDate: nextMap,
+    },
+  });
 }

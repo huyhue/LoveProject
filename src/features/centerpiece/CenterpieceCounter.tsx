@@ -10,10 +10,12 @@ import {
   Eye,
   EyeOff,
   Flag,
+  MessageCircleHeart,
   Pin,
   Sparkles,
   Tv,
 } from 'lucide-react';
+import { CoupleMoodId } from '../../services/chatService';
 import {
   calculateDaysTogether,
   calculateDurationBreakdown,
@@ -22,9 +24,11 @@ import {
   getTimeOfDayGreeting,
   getUpcomingMilestones,
 } from '../../services/dateCalculator';
+import { resolveCoupleAtmosphere } from '../../services/moodAtmosphereService';
 import { describeReminderSchedule, getCurrentTimeHHmm } from '../../services/reminderService';
 import {
   CustomMilestone,
+  DailyDeepTalkEntry,
   DailyLoveNote,
   LoveReminder,
   PersonaId,
@@ -37,12 +41,17 @@ export interface CenterpieceCounterProps {
   readonly todayNotes: DailyLoveNote[];
   readonly reminders?: LoveReminder[];
   readonly watchParty?: WatchPartyState;
+  readonly todayDeepTalk?: DailyDeepTalkEntry;
+  readonly myChatMood?: CoupleMoodId | null;
+  readonly partnerChatMood?: CoupleMoodId | null;
+  readonly activePersona?: PersonaId;
   readonly now: Date;
   readonly getPartnerName: (id: PersonaId) => string;
   readonly onOpenDailyCare: () => void;
   readonly onOpenReminders?: () => void;
   readonly onOpenWheel?: () => void;
   readonly onOpenWatchParty?: () => void;
+  readonly onOpenChat?: () => void;
 }
 
 export function CenterpieceCounter({
@@ -51,15 +60,26 @@ export function CenterpieceCounter({
   todayNotes,
   reminders = [],
   watchParty,
+  todayDeepTalk,
+  myChatMood = null,
+  partnerChatMood = null,
+  activePersona = 'gia_huy',
   now,
   getPartnerName,
   onOpenDailyCare,
   onOpenReminders,
   onOpenWheel,
   onOpenWatchParty,
+  onOpenChat,
 }: CenterpieceCounterProps) {
   const [zenMode, setZenMode] = useState(false);
   const [showAllMilestones, setShowAllMilestones] = useState(false);
+
+  const partnerPersona: PersonaId = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
+  const coupleAtmosphere = useMemo(
+    () => resolveCoupleAtmosphere({ myMood: myChatMood, partnerMood: partnerChatMood }),
+    [myChatMood, partnerChatMood],
+  );
 
   const daysTogether = calculateDaysTogether(startDate, now);
   const breakdown = calculateDurationBreakdown(startDate, now);
@@ -158,9 +178,60 @@ export function CenterpieceCounter({
             </div>
           </button>
 
-          {/* Quick Action Pills: Upcoming Reminder + "Hôm nay ăn gì?" Wheel + Live Watch Party */}
-          {(nextReminder || onOpenWheel || (watchParty && onOpenWatchParty)) && (
+          {/* Quick Action Pills: Live Mood Atmosphere + Upcoming Reminder + Wheel + Live Watch Party */}
+          {(coupleAtmosphere.preset || todayDeepTalk || nextReminder || onOpenWheel || (watchParty && onOpenWatchParty)) && (
             <div className="mt-3 flex max-w-full flex-wrap items-center justify-center gap-2">
+              {todayDeepTalk && (
+                <button
+                  type="button"
+                  onClick={onOpenDailyCare}
+                  data-testid="home-deep-talk-pill"
+                  title={todayDeepTalk.question}
+                  className="glass-pill inline-flex max-w-full items-center gap-1.5 rounded-full border border-violet-300/40 bg-violet-500/15 px-3.5 py-1.5 text-xs font-medium text-violet-100 transition hover:bg-violet-500/25 active:scale-95"
+                >
+                  <MessageCircleHeart className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                  <span className="truncate">
+                    {todayDeepTalk.answers?.[partnerPersona]?.text && !todayDeepTalk.answers?.[activePersona]?.text
+                      ? `Deep Talk · ${getPartnerName(partnerPersona)} đang chờ bạn 🔒`
+                      : todayDeepTalk.answers?.[partnerPersona]?.text && todayDeepTalk.answers?.[activePersona]?.text
+                        ? 'Deep Talk · Đã trả lời cùng nhau ✨'
+                        : 'Câu hỏi mỗi ngày · Deep Talk'}
+                  </span>
+                </button>
+              )}
+
+              {coupleAtmosphere.preset && (
+                <button
+                  type="button"
+                  onClick={onOpenChat}
+                  title={coupleAtmosphere.preset.atmosphereHint}
+                  data-testid="home-mood-pill"
+                  className={`glass-pill inline-flex max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition active:scale-95 ${coupleAtmosphere.preset.pillClass}`}
+                >
+                  {coupleAtmosphere.source === 'both' &&
+                  coupleAtmosphere.myMoodOption &&
+                  coupleAtmosphere.partnerMoodOption ? (
+                    <span className="truncate">
+                      {coupleAtmosphere.myMoodOption.emoji} {coupleAtmosphere.myMoodOption.label} ·{' '}
+                      {getPartnerName(partnerPersona)}: {coupleAtmosphere.partnerMoodOption.emoji}{' '}
+                      {coupleAtmosphere.partnerMoodOption.label}
+                    </span>
+                  ) : coupleAtmosphere.partnerMoodOption ? (
+                    <span className="truncate">
+                      {getPartnerName(partnerPersona)} đang {coupleAtmosphere.partnerMoodOption.emoji}{' '}
+                      {coupleAtmosphere.partnerMoodOption.label}
+                    </span>
+                  ) : (
+                    coupleAtmosphere.myMoodOption && (
+                      <span className="truncate">
+                        Tâm trạng: {coupleAtmosphere.myMoodOption.emoji}{' '}
+                        {coupleAtmosphere.myMoodOption.label}
+                      </span>
+                    )
+                  )}
+                </button>
+              )}
+
               {watchParty && onOpenWatchParty && (
                 <button
                   type="button"

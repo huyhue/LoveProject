@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
   ArrowDown,
+  CalendarHeart,
   Dices,
   Film,
   HeartHandshake,
@@ -44,6 +45,7 @@ import { ChatCustomizePanel } from './ChatCustomizePanel';
 import { ChatMessageItem } from './ChatMessageItem';
 import { MiniGameLauncherPanel } from './MiniGameLauncherPanel';
 import { MomoChatPanel } from './MomoChatPanel';
+import { RecapChatPanel } from './RecapChatPanel';
 
 const INITIAL_VISIBLE_MESSAGES = 60;
 const LOAD_MORE_STEP = 60;
@@ -67,6 +69,8 @@ function matchesSearchQuery(
     card.subtitle,
     card.ai?.prompt,
     card.ai?.reply,
+    card.recap?.summaryText,
+    card.recap?.monthLabel,
     card.momo?.note,
     card.momo?.amount ? String(card.momo.amount) : undefined,
   ];
@@ -89,6 +93,7 @@ export function ChatThreadView({
     myChatMood,
     partnerChatMood,
     isAskingGemini,
+    isGeneratingRecap,
     setMyChatMood,
     sendChatMessage,
     sendChatCard,
@@ -114,6 +119,7 @@ export function ChatThreadView({
   const [showCardMenu, setShowCardMenu] = useState(false);
   const [showMomoComposer, setShowMomoComposer] = useState(false);
   const [showGameLauncher, setShowGameLauncher] = useState(false);
+  const [showRecapPanel, setShowRecapPanel] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
   const [showMomoSummary, setShowMomoSummary] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
@@ -255,10 +261,13 @@ export function ChatThreadView({
 
   useEffect(() => {
     if (!isUnlocked) return;
-    if ((partnerTyping === partnerPersona || isAskingGemini) && isNearBottomRef.current) {
+    if (
+      (partnerTyping === partnerPersona || isAskingGemini || isGeneratingRecap) &&
+      isNearBottomRef.current
+    ) {
       scrollToBottom('smooth');
     }
-  }, [isAskingGemini, isUnlocked, partnerPersona, partnerTyping, scrollToBottom]);
+  }, [isAskingGemini, isGeneratingRecap, isUnlocked, partnerPersona, partnerTyping, scrollToBottom]);
 
   useEffect(() => {
     return () => {
@@ -877,11 +886,15 @@ export function ChatThreadView({
               </span>
             </div>
           )}
-          {isAskingGemini && (
+          {(isAskingGemini || isGeneratingRecap) && (
             <div className="flex justify-start">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 text-[11px] text-violet-200">
                 <Loader2 className="h-3 w-3 animate-spin" />
-                <span>Gemini đang suy nghĩ...</span>
+                <span>
+                  {isGeneratingRecap
+                    ? 'Gemini đang viết Recap kỷ niệm tháng...'
+                    : 'Gemini đang suy nghĩ...'}
+                </span>
               </span>
             </div>
           )}
@@ -967,6 +980,7 @@ export function ChatThreadView({
       <div className="space-y-2 border-t border-white/10 bg-black/25 p-2.5">
         {showMomoComposer && <MomoChatPanel onClose={() => setShowMomoComposer(false)} />}
         {showGameLauncher && <MiniGameLauncherPanel onClose={() => setShowGameLauncher(false)} />}
+        {showRecapPanel && <RecapChatPanel onClose={() => setShowRecapPanel(false)} />}
 
         {showCardMenu && (
           <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-black/45 p-2">
@@ -974,7 +988,21 @@ export function ChatThreadView({
               type="button"
               onClick={() => {
                 setShowCardMenu(false);
+                setShowMomoComposer(false);
                 setShowGameLauncher(false);
+                setShowRecapPanel(true);
+              }}
+              className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-amber-300/45 bg-gradient-to-r from-amber-400/20 to-rose-400/20 px-2.5 py-2 text-[11px] font-semibold text-amber-100 transition hover:brightness-110"
+            >
+              <CalendarHeart className="h-3.5 w-3.5 shrink-0 text-amber-200" />
+              <span>Recap cuối tháng / Kỷ niệm (Gemini viết)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowCardMenu(false);
+                setShowGameLauncher(false);
+                setShowRecapPanel(false);
                 setShowMomoComposer(true);
               }}
               className="flex items-center gap-1.5 rounded-xl border border-[#d82d8b]/50 bg-[#d82d8b]/20 px-2.5 py-2 text-left text-[11px] font-semibold text-pink-100 transition hover:bg-[#d82d8b]/30"
@@ -987,6 +1015,7 @@ export function ChatThreadView({
               onClick={() => {
                 setShowCardMenu(false);
                 setShowMomoComposer(false);
+                setShowRecapPanel(false);
                 setShowGameLauncher(true);
               }}
               className="flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/20 px-2.5 py-2 text-left text-[11px] font-semibold text-sky-100 transition hover:bg-sky-500/30"

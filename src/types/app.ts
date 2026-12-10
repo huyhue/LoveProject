@@ -200,6 +200,20 @@ export interface ChatCustomizationConfig {
   wallpaper?: ChatWallpaperId;
 }
 
+export interface DailyDeepTalkAnswer {
+  text: string;
+  answeredAt: string;
+}
+
+export interface DailyDeepTalkEntry {
+  date: string; // YYYY-MM-DD
+  question: string;
+  source: 'gemini' | 'curated';
+  model?: string;
+  answers: Partial<Record<PersonaId, DailyDeepTalkAnswer>>;
+  updatedAt: string;
+}
+
 export interface ThemeConfig {
   activeTheme: ThemeId;
   customBackgroundBase64?: string;
@@ -210,6 +224,7 @@ export interface ThemeConfig {
   particleEffect?: AmbientEffectType;
   paymentProfiles?: Partial<Record<PersonaId, CouplePaymentProfile>>;
   chatCustomization?: ChatCustomizationConfig;
+  deepTalkByDate?: Record<string, DailyDeepTalkEntry>;
 }
 
 export type AlbumMediaType = 'image' | 'video';

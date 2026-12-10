@@ -61,6 +61,23 @@ import {
   toggleChatReaction,
 } from '../chatService';
 import {
+  MOOD_ATMOSPHERE_MAP,
+  resolveCoupleAtmosphere,
+} from '../moodAtmosphereService';
+import {
+  buildDeepTalkGeminiPrompt,
+  canSeePartnerDeepTalkAnswer,
+  cleanDeepTalkQuestionOutput,
+  mergeDeepTalkEntry,
+  pickCuratedDeepTalkQuestion,
+} from '../deepTalkService';
+import {
+  buildMonthlyRecapFallbackSummary,
+  buildMonthlyRecapGeminiPrompt,
+  computeMonthlyRecap,
+  listAvailableRecapMonths,
+} from '../recapService';
+import {
   buildShortVideoEmbedUrl,
   parseShortVideoUrl,
   pickAdjacentShortClip,
@@ -607,5 +624,170 @@ describe('storageService & cryptoService', () => {
     expect(parseGeminiPrompt('@@gemini thời tiết hôm nay?')).toBe('thời tiết hôm nay?');
     expect(parseGeminiPrompt('/GEMINI   viết thơ tình')).toBe('viết thơ tình');
     expect(parseGeminiPrompt('Tin nhắn bình thường')).toBeNull();
+  });
+
+  it('resolves couple mood atmosphere colors and particle effects cleanly', () => {
+    const empty = resolveCoupleAtmosphere({});
+    expect(empty.dominantMood).toBeNull();
+    expect(empty.preset).toBeNull();
+
+    const mineOnly = resolveCoupleAtmosphere({ myMood: 'miss_you' });
+    expect(mineOnly.dominantMood).toBe('miss_you');
+    expect(mineOnly.source).toBe('mine');
+    expect(mineOnly.preset?.particleEffect).toBe('petals');
+    expect(mineOnly.preset?.gradientTintClass).toContain('rose');
+
+    const both = resolveCoupleAtmosphere({ myMood: 'happy', partnerMood: 'hug' });
+    expect(both.dominantMood).toBe('hug');
+    expect(both.source).toBe('both');
+    expect(both.preset?.particleEffect).toBe(MOOD_ATMOSPHERE_MAP.hug.particleEffect);
+  });
+
+  it('computes monthly recap stats for messages, album media, MoMo split bills, and Gemini prompt', () => {
+    const state = createSeedState();
+    const momoCardContent = encodeChatCardContent({
+      kind: 'momo',
+      title: 'Chia bill 50/50',
+      subtitle: 'Ăn lẩu tối',
+      momo: {
+        mode: 'split_bill',
+        amount: 220_000,
+        totalBillAmount: 440_000,
+        recipient: 'thanh_yen',
+        note: 'Ăn lẩu tối',
+        status: 'received',
+      },
+    });
+    const aiCardContent = encodeChatCardContent({
+      kind: 'ai_gemini',
+      title: 'Gemini AI · test',
+      subtitle: 'Trả lời test',
+      ai: { prompt: 'test', reply: 'Trả lời test' },
+    });
+
+    state.chatMessages = [
+      {
+        id: 'm1',
+        sender: 'gia_huy',
+        messageType: 'text',
+        content: 'Nhớ em',
+        createdAt: '2026-12-05T10:00:00',
+      },
+      {
+        id: 'm2',
+        sender: 'thanh_yen',
+        messageType: 'text',
+        content: momoCardContent,
+        createdAt: '2026-12-06T19:00:00',
+      },
+      {
+        id: 'm3',
+        sender: 'gia_huy',
+        messageType: 'text',
+        content: aiCardContent,
+        createdAt: '2026-12-06T19:05:00',
+      },
+      {
+        id: 'm-old',
+        sender: 'gia_huy',
+        messageType: 'text',
+        content: 'Tháng trước',
+        createdAt: '2026-11-20T09:00:00',
+      },
+    ];
+
+    state.albumMedia = [
+      {
+        id: 'a1',
+        albumName: 'Chung',
+        mediaType: 'image',
+        storagePath: 'p1',
+        publicUrl: 'https://example.com/1.jpg',
+        author: 'gia_huy',
+        createdAt: '2026-12-04T08:00:00',
+      },
+      {
+        id: 'a2',
+        albumName: 'Chung',
+        mediaType: 'video',
+        storagePath: 'v1',
+        publicUrl: 'https://example.com/2.mp4',
+        author: 'thanh_yen',
+        createdAt: '2026-12-08T20:00:00',
+      },
+    ];
+
+    const stats = computeMonthlyRecap(state, '2026-12', new Date(2026, 11, 10));
+    expect(stats.monthLabel).toBe('Tháng 12/2026');
+    expect(stats.totalMessages).toBe(2); // m1 + m2 (excludes AI card & Nov message)
+    expect(stats.messagesByPersona).toEqual({ gia_huy: 1, thanh_yen: 1 });
+    expect(stats.newAlbumPhotos).toBe(1);
+    expect(stats.newAlbumVideos).toBe(1);
+    expect(stats.momoCount).toBe(1);
+    expect(stats.momoSplitAmount).toBe(440_000);
+    expect(stats.momoReceivedAmount).toBe(220_000);
+
+    const prompt = buildMonthlyRecapGeminiPrompt(stats, {
+      partnerAName: 'Gia Huy',
+      partnerBName: 'Thanh Yên',
+    });
+    expect(prompt).toContain('Tháng 12/2026');
+    expect(prompt).toContain('2 tin');
+    expect(prompt).toContain('440.000đ');
+
+    const fallback = buildMonthlyRecapFallbackSummary(stats, {
+      partnerAName: 'Gia Huy',
+      partnerBName: 'Thanh Yên',
+    });
+    expect(fallback).toContain('Tháng 12/2026');
+    expect(fallback).toContain('2 tin nhắn');
+
+    const months = listAvailableRecapMonths(state, new Date(2026, 11, 10));
+    expect(months).toContain('2026-12');
+    expect(months).toContain('2026-11');
+  });
+
+  it('manages Daily Deep Talk question cleaning, merging, and surprise reveal lock', () => {
+    const q1 = pickCuratedDeepTalkQuestion('2026-12-10');
+    const q2 = pickCuratedDeepTalkQuestion('2026-12-10');
+    expect(q1.length).toBeGreaterThan(10);
+    expect(q1).toBe(q2);
+
+    const prompt = buildDeepTalkGeminiPrompt({
+      partnerAName: 'Gia Huy',
+      partnerBName: 'Thanh Yên',
+      dateKey: '2026-12-10',
+      recentQuestions: [q1],
+    });
+    expect(prompt).toContain('Daily Deep Talk');
+    expect(prompt).toContain(q1);
+
+    expect(cleanDeepTalkQuestionOutput('Câu hỏi hôm nay: "Em thích đi đâu nhất?"')).toBe(
+      'Em thích đi đâu nhất?',
+    );
+
+    const withPartnerOnly = mergeDeepTalkEntry(undefined, {
+      date: '2026-12-10',
+      question: 'Câu hỏi Gemini?',
+      source: 'gemini',
+      answers: {
+        thanh_yen: { text: 'Đi Đà Lạt nha', answeredAt: '2026-12-10T10:00:00Z' },
+      },
+      updatedAt: '2026-12-10T10:00:00Z',
+    });
+    expect(canSeePartnerDeepTalkAnswer(withPartnerOnly, 'gia_huy')).toBe(false);
+
+    const withBoth = mergeDeepTalkEntry(withPartnerOnly, {
+      date: '2026-12-10',
+      question: 'Câu khác?',
+      source: 'curated',
+      answers: {
+        gia_huy: { text: 'Anh cũng thích Đà Lạt', answeredAt: '2026-12-10T10:05:00Z' },
+      },
+      updatedAt: '2026-12-10T10:05:00Z',
+    });
+    expect(withBoth.question).toBe('Câu hỏi Gemini?');
+    expect(canSeePartnerDeepTalkAnswer(withBoth, 'gia_huy')).toBe(true);
+    expect(withBoth.answers.thanh_yen?.text).toBe('Đi Đà Lạt nha');
   });
 });

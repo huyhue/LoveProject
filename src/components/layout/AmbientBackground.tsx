@@ -1,8 +1,10 @@
+import { MoodAtmospherePreset } from '../../services/moodAtmosphereService';
 import { CURATED_THEMES } from '../../services/seedData';
 import { AmbientEffectType, ThemeConfig } from '../../types/app';
 
 export interface AmbientBackgroundProps {
   readonly theme: ThemeConfig;
+  readonly moodPreset?: MoodAtmospherePreset | null;
 }
 
 const FIREFLIES = [
@@ -42,12 +44,20 @@ const RAIN_STARS = Array.from({ length: 16 }, (_, idx) => ({
   delay: `${-((idx * 1.4) % 9)}s`,
 }));
 
-export function resolveAmbientEffect(theme: ThemeConfig): AmbientEffectType {
-  if (theme.particleEffect) return theme.particleEffect;
-  return theme.enableParticles ? 'fireflies' : 'none';
+export function resolveAmbientEffect(
+  theme: ThemeConfig,
+  moodPreset?: MoodAtmospherePreset | null,
+): AmbientEffectType {
+  const baseEffect: AmbientEffectType = theme.particleEffect
+    ? theme.particleEffect
+    : theme.enableParticles
+      ? 'fireflies'
+      : 'none';
+  if (baseEffect === 'none') return 'none';
+  return moodPreset?.particleEffect ?? baseEffect;
 }
 
-export function AmbientBackground({ theme }: AmbientBackgroundProps) {
+export function AmbientBackground({ theme, moodPreset = null }: AmbientBackgroundProps) {
   const curated = CURATED_THEMES.find((t) => t.id === theme.activeTheme) ?? CURATED_THEMES[0];
   const bgUrl =
     theme.activeTheme === 'custom' && theme.customBackgroundBase64
@@ -62,10 +72,16 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
         : 'bg-center';
   const effectiveDimmer =
     theme.activeTheme === 'custom' ? Math.max(0.28, theme.dimmerOpacity) : theme.dimmerOpacity;
-  const activeEffect = resolveAmbientEffect(theme);
+  const activeEffect = resolveAmbientEffect(theme, moodPreset);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-background" aria-hidden="true">
+    <div
+      data-testid="ambient-background"
+      data-mood={moodPreset?.moodId ?? 'default'}
+      data-effect={activeEffect}
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-background"
+      aria-hidden="true"
+    >
       <div
         className={`absolute inset-0 scale-105 bg-cover ${positionClass} transition-all duration-700`}
         style={{
@@ -80,6 +96,21 @@ export function AmbientBackground({ theme }: AmbientBackgroundProps) {
         className="absolute inset-0 bg-[#150b0f] transition-opacity duration-300"
         style={{ opacity: effectiveDimmer }}
       />
+
+      {/* Dynamic Couple Mood Tint & Soft Center Halo */}
+      {moodPreset && (
+        <>
+          <div
+            className={`absolute inset-0 bg-gradient-to-b ${moodPreset.gradientTintClass} transition-all duration-700`}
+          />
+          <div
+            className="absolute inset-0 transition-all duration-700"
+            style={{
+              background: `radial-gradient(circle at 50% 42%, ${moodPreset.radialGlowColor} 0%, rgba(21,11,15,0) 68%)`,
+            }}
+          />
+        </>
+      )}
 
       {/* Effect 1: Snowfall */}
       {activeEffect === 'snow' && (

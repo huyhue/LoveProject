@@ -69,10 +69,13 @@ vi.mock('../services/supabaseRepository', async () => {
     updateChatMessageContentDb: vi.fn(async () => {}),
     askGeminiChatDb: vi.fn(
       async (_sid: string, _hash: string, params: { prompt: string }) => ({
-        reply: `Gợi ý từ Gemini cho "${params.prompt}": Ăn lẩu Thái ấm bụng nhé!`,
+        reply: params.prompt.includes('Daily Deep Talk')
+          ? 'Hôm nay điều nhỏ nào của người thương làm bạn thấy ấm lòng nhất?'
+          : `Gợi ý từ Gemini cho "${params.prompt}": Ăn lẩu Thái ấm bụng nhé!`,
         model: 'gemini-3.8-flash',
       }),
     ),
+    saveDeepTalkEntryDb: vi.fn(async () => {}),
     markChatMessagesReadDb: vi.fn(async () => {}),
     deleteChatMessageDb: vi.fn(async () => {}),
     subscribeChatRealtime: vi.fn(() => ({
@@ -1220,5 +1223,210 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(container.textContent).toContain('Không tìm thấy tin nhắn khớp');
+  });
+
+  it('updates home screen ambient atmosphere tint and particles from Chat mood', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const ambientBefore = container.querySelector('[data-testid="ambient-background"]');
+    expect(ambientBefore?.getAttribute('data-mood')).toBe('default');
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+
+    const moodBtn = container.querySelector('button[aria-label="Chọn tâm trạng của bạn"]') as HTMLButtonElement;
+    await act(async () => {
+      moodBtn.click();
+    });
+
+    const missYouMoodBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhớ bạn'),
+    );
+    expect(missYouMoodBtn).toBeTruthy();
+    await act(async () => {
+      missYouMoodBtn!.click();
+    });
+
+    const closeChatBtn = container.querySelector('button[aria-label="Đóng khung chat"]') as HTMLButtonElement;
+    await act(async () => {
+      closeChatBtn.click();
+    });
+
+    const ambientAfter = container.querySelector('[data-testid="ambient-background"]');
+    expect(ambientAfter?.getAttribute('data-mood')).toBe('miss_you');
+    expect(ambientAfter?.getAttribute('data-effect')).toBe('petals');
+
+    const homeMoodPill = container.querySelector('[data-testid="home-mood-pill"]');
+    expect(homeMoodPill?.textContent).toContain('Nhớ bạn');
+  });
+
+  it('generates and sends a Monthly Recap card via Gemini into Chat', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+
+    const chatInput = container.querySelector(
+      'input[placeholder*="Nhắn gì đó cho người thương"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(chatInput, 'Chúc em ngủ ngon!');
+      chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const sendBtn = container.querySelector('button[aria-label="Gửi tin nhắn"]') as HTMLButtonElement;
+    await act(async () => {
+      sendBtn.click();
+    });
+
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+
+    const recapMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Recap cuối tháng / Kỷ niệm'),
+    );
+    expect(recapMenuBtn).toBeTruthy();
+    await act(async () => {
+      recapMenuBtn!.click();
+    });
+
+    const sendRecapBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhờ Gemini viết & gửi Recap'),
+    );
+    expect(sendRecapBtn).toBeTruthy();
+    await act(async () => {
+      sendRecapBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const recapCard = container.querySelector('[data-testid^="recap-card-"]');
+    expect(recapCard).toBeTruthy();
+    expect(recapCard?.textContent).toContain('Tin nhắn');
+    expect(recapCard?.textContent).toContain('Album mới');
+    expect(recapCard?.textContent).toContain('MoMo');
+    expect(recapCard?.textContent).toContain('Gợi ý từ Gemini cho');
+  });
+
+  it('auto-fetches a Gemini Daily Deep Talk question on unlock and saves couple answer', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    const deepTalkPill = container.querySelector('[data-testid="home-deep-talk-pill"]') as HTMLButtonElement;
+    expect(deepTalkPill).toBeTruthy();
+    await act(async () => {
+      deepTalkPill.click();
+    });
+
+    const deepTalkCard = container.querySelector('[data-testid="daily-deep-talk-card"]');
+    expect(deepTalkCard).toBeTruthy();
+    expect(deepTalkCard?.textContent).toContain(
+      'Hôm nay điều nhỏ nào của người thương làm bạn thấy ấm lòng nhất?',
+    );
+
+    const answerInput = container.querySelector(
+      'textarea[aria-label="Câu trả lời Deep Talk của bạn"]',
+    ) as HTMLTextAreaElement;
+    expect(answerInput).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      setter?.call(answerInput, 'Lúc em nhắn chúc anh đi làm vui vẻ sáng nay!');
+      answerInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const saveAnswerBtn = Array.from(deepTalkCard!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi câu trả lời'),
+    );
+    expect(saveAnswerBtn).toBeTruthy();
+    await act(async () => {
+      saveAnswerBtn!.click();
+    });
+
+    expect(deepTalkCard?.textContent).toContain('Lúc em nhắn chúc anh đi làm vui vẻ sáng nay!');
+    expect(deepTalkCard?.textContent).toContain('Đã lưu câu trả lời hôm nay');
   });
 });
