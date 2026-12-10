@@ -1873,3 +1873,54 @@ export function subscribeChatRealtime(
     },
   };
 }
+
+export interface GeminiHistoryTurn {
+  role: 'user' | 'model';
+  author?: string;
+  text: string;
+}
+
+export async function askGeminiChatDb(
+  spaceId: string,
+  passcodeHash: string,
+  params: {
+    prompt: string;
+    senderName: string;
+    partnerAName: string;
+    partnerBName: string;
+    history?: GeminiHistoryTurn[];
+  },
+): Promise<{ reply: string; model: string }> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/gemini-chat`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify({
+      spaceId,
+      prompt: params.prompt,
+      senderName: params.senderName,
+      partnerAName: params.partnerAName,
+      partnerBName: params.partnerBName,
+      history: params.history ?? [],
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    reply?: string;
+    model?: string;
+    error?: string;
+  };
+
+  if (!response.ok || !data.reply) {
+    throw new Error(data.error || `Không kết nối được Gemini AI (${response.status}).`);
+  }
+
+  return {
+    reply: data.reply,
+    model: data.model ?? 'gemini-3.8-flash',
+  };
+}

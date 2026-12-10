@@ -67,6 +67,12 @@ vi.mock('../services/supabaseRepository', async () => {
     insertChatMessageDb: vi.fn(async () => {}),
     updateChatMessageReactionsDb: vi.fn(async () => {}),
     updateChatMessageContentDb: vi.fn(async () => {}),
+    askGeminiChatDb: vi.fn(
+      async (_sid: string, _hash: string, params: { prompt: string }) => ({
+        reply: `Gợi ý từ Gemini cho "${params.prompt}": Ăn lẩu Thái ấm bụng nhé!`,
+        model: 'gemini-3.8-flash',
+      }),
+    ),
     markChatMessagesReadDb: vi.fn(async () => {}),
     deleteChatMessageDb: vi.fn(async () => {}),
     subscribeChatRealtime: vi.fn(() => ({
@@ -1123,5 +1129,96 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
 
     expect(container.textContent).toContain('Oẳn tù tì');
     expect(container.textContent).toContain('Đang chờ Em bé ra chiêu');
+  });
+
+  it('asks Gemini AI anything via @gemini in Chat and renders Gemini response card', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+
+    const askGeminiMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Hỏi Gemini AI bất cứ điều gì'),
+    );
+    expect(askGeminiMenuBtn).toBeFalsy();
+
+    const chatInput = container.querySelector(
+      'input[placeholder*="Nhắn gì đó cho người thương"]',
+    ) as HTMLInputElement;
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(chatInput, '@@gemini Tối nay trời mưa ăn gì?');
+      chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const sendBtn = container.querySelector('button[aria-label="Gửi tin nhắn"]') as HTMLButtonElement;
+    await act(async () => {
+      sendBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    expect(container.textContent).toContain('@@gemini Tối nay trời mưa ăn gì?');
+    expect(container.textContent).toContain('Gemini AI');
+    expect(container.textContent).toContain(
+      'Gợi ý từ Gemini cho "Tối nay trời mưa ăn gì?": Ăn lẩu Thái ấm bụng nhé!',
+    );
+
+    const searchBtn = container.querySelector('button[aria-label="Tìm tin nhắn"]') as HTMLButtonElement;
+    expect(searchBtn).toBeTruthy();
+    await act(async () => {
+      searchBtn.click();
+    });
+
+    const searchInput = container.querySelector('input[aria-label="Từ khóa tìm tin nhắn"]') as HTMLInputElement;
+    expect(searchInput).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(searchInput, 'lẩu Thái');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('1 kết quả');
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(searchInput, 'không-tồn-tại');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Không tìm thấy tin nhắn khớp');
   });
 });

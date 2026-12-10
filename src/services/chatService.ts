@@ -38,7 +38,21 @@ export function getCoupleMoodOption(moodId?: CoupleMoodId | null): CoupleMoodOpt
   return COUPLE_CHAT_MOODS.find((m) => m.id === moodId) ?? null;
 }
 
-export type ChatCardKind = 'watch_party' | 'short_feed' | 'love_jar' | 'wheel' | 'momo' | 'minigame';
+export type ChatCardKind =
+  | 'watch_party'
+  | 'short_feed'
+  | 'love_jar'
+  | 'wheel'
+  | 'momo'
+  | 'minigame'
+  | 'ai_gemini';
+
+export interface GeminiCardData {
+  prompt: string;
+  reply: string;
+  model?: string;
+  requestedBy?: PersonaId;
+}
 
 export interface ChatCardPayload {
   kind: ChatCardKind;
@@ -48,9 +62,17 @@ export interface ChatCardPayload {
   slipId?: string;
   momo?: MomoCardData;
   minigame?: MiniGameCardData;
+  ai?: GeminiCardData;
 }
 
 const CHAT_CARD_PREFIX = '[[LOVE_CARD]]';
+
+export function parseGeminiPrompt(rawText: string): string | null {
+  const trimmed = rawText.trim();
+  const match = trimmed.match(/^(?:@{1,2}gemini|\/gemini)\b[\s:,-]*(.*)$/i);
+  if (!match) return null;
+  return match[1]?.trim() ?? '';
+}
 
 export function encodeChatCardContent(card: ChatCardPayload): string {
   return `${CHAT_CARD_PREFIX}${JSON.stringify(card)}`;
@@ -68,7 +90,8 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
         parsed.kind !== 'love_jar' &&
         parsed.kind !== 'wheel' &&
         parsed.kind !== 'momo' &&
-        parsed.kind !== 'minigame') ||
+        parsed.kind !== 'minigame' &&
+        parsed.kind !== 'ai_gemini') ||
       typeof parsed.title !== 'string' ||
       typeof parsed.subtitle !== 'string'
     ) {
@@ -82,6 +105,7 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
       slipId: parsed.slipId,
       momo: parsed.momo,
       minigame: parsed.minigame,
+      ai: parsed.ai,
     };
   } catch {
     return null;
@@ -99,6 +123,9 @@ export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaU
         card.minigame.game === 'coin' ? '🪙' : card.minigame.game === 'dice' ? '🎲' : '✌️';
       return `${gIcon} ${card.title}`;
     }
+    if (card.kind === 'ai_gemini' && card.ai) {
+      return `✨ Gemini: ${card.ai.reply.slice(0, 70)}`;
+    }
     const icon =
       card.kind === 'watch_party'
         ? '🎬'
@@ -110,7 +137,9 @@ export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaU
               ? '💸'
               : card.kind === 'minigame'
                 ? '🎮'
-                : '🎡';
+                : card.kind === 'ai_gemini'
+                  ? '✨'
+                  : '🎡';
     return `${icon} ${card.title}`;
   }
   if (msg.mediaUrl && !msg.content) return '[Hình ảnh]';

@@ -10,6 +10,7 @@ import {
   getChatMessagePreview,
   mergeChatMessage,
   parseChatCardContent,
+  parseGeminiPrompt,
   toggleChatReaction,
   uploadChatImageToCloudinary,
 } from '../services/chatService';
@@ -38,6 +39,7 @@ import { isSupabaseConfigured } from '../services/supabaseClient';
 import {
   changePasscodeOnSupabase,
   ChatRealtimeController,
+  askGeminiChatDb,
   deleteAlbumMediaDb,
   deleteAlbumStorageFilesDb,
   deleteChatMessageDb,
@@ -250,6 +252,7 @@ interface LoveAppContextValue {
   partnerTyping: PersonaId | null;
   myChatMood: CoupleMoodId | null;
   partnerChatMood: CoupleMoodId | null;
+  isAskingGemini: boolean;
   nudgePulseAt: number;
   setMyChatMood: (mood: CoupleMoodId | null) => void;
   sendChatMessage: (payload: {
@@ -257,6 +260,7 @@ interface LoveAppContextValue {
     replyToId?: string;
     imageFile?: File;
   }) => Promise<void>;
+  askGeminiInChat: (prompt: string, replyToId?: string) => Promise<void>;
   sendChatCard: (card: ChatCardPayload) => Promise<void>;
   updateMomoCardStatus: (messageId: string, status: MomoTransferStatus) => void;
   submitRpsChoice: (messageId: string, choice: RpsChoice) => void;
@@ -339,6 +343,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const myChatMoodRef = useRef<CoupleMoodId | null>(myChatMood);
   myChatMoodRef.current = myChatMood;
   const [nudgePulseAt, setNudgePulseAt] = useState(0);
+  const [isAskingGemini, setIsAskingGemini] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const isChatOpenRef = useRef(false);
 
@@ -1970,9 +1975,26 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     setChatViewportOpen(activePanel === 'chat');
   }, [activePanel, setChatViewportOpen]);
 
+  const lastTypingSentAtRef = useRef(0);
+  const lastTypingActiveRef = useRef(false);
+
   const notifyChatTyping = useCallback(
     (isTyping: boolean) => {
-      chatRealtimeRef.current?.sendTyping(activePersona, isTyping).catch(() => {});
+      if (isTyping) {
+        const now = Date.now();
+        if (lastTypingActiveRef.current && now - lastTypingSentAtRef.current < 1500) {
+          return;
+        }
+        lastTypingActiveRef.current = true;
+        lastTypingSentAtRef.current = now;
+        chatRealtimeRef.current?.sendTyping(activePersona, true).catch(() => {});
+        return;
+      }
+
+      if (!lastTypingActiveRef.current) return;
+      lastTypingActiveRef.current = false;
+      lastTypingSentAtRef.current = 0;
+      chatRealtimeRef.current?.sendTyping(activePersona, false).catch(() => {});
     },
     [activePersona],
   );
@@ -2003,6 +2025,82 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       markAllChatRead();
     }
   }, [isChatOpen, isUnlocked, markAllChatRead, state.chatMessages]);
+
+  const askGeminiInChat = useCallback(
+    async (rawPrompt: string, replyToId?: string) => {
+      const prompt = rawPrompt.trim();
+      if (!prompt) return;
+      if (!spaceId || !passcodeHash) {
+        showToast('Cần mở khóa mã bí mật và có kết nối mạng để hỏi Gemini AI.', 'error');
+        return;
+      }
+
+      setIsAskingGemini(true);
+      try {
+        const recent = (stateRef.current.chatMessages ?? []).slice(-12);
+        const history = recent
+          .filter((m) => m.id !== replyToId)
+          .map((m) => {
+            const parsed = parseChatCardContent(m.content);
+            if (parsed?.kind === 'ai_gemini' && parsed.ai?.reply) {
+              return { role: 'model' as const, text: parsed.ai.reply };
+            }
+            const text = getChatMessagePreview(m).trim();
+            return {
+              role: 'user' as const,
+              author: getPartnerName(m.sender),
+              text,
+            };
+          })
+          .filter((t) => Boolean(t.text));
+
+        const res = await askGeminiChatDb(spaceId, passcodeHash, {
+          prompt,
+          senderName: getPartnerName(activePersona),
+          partnerAName: stateRef.current.profile.partnerAName,
+          partnerBName: stateRef.current.profile.partnerBName,
+          history,
+        });
+
+        const aiCard: ChatCardPayload = {
+          kind: 'ai_gemini',
+          title: `Gemini AI · ${prompt.slice(0, 60)}`,
+          subtitle: res.reply,
+          ai: {
+            prompt,
+            reply: res.reply,
+            model: res.model,
+            requestedBy: activePersona,
+          },
+        };
+
+        const aiMsg: ChatMessage = {
+          id: `gemini-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: activePersona,
+          messageType: 'text',
+          content: encodeChatCardContent(aiCard),
+          replyToId,
+          createdAt: new Date().toISOString(),
+        };
+
+        persistLocalUpdate((prev) => ({
+          ...prev,
+          chatMessages: mergeChatMessage(prev.chatMessages ?? [], aiMsg),
+        }));
+
+        chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message: aiMsg }).catch(() => {});
+        runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, aiMsg));
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Không thể hỏi Gemini lúc này, thử lại nhé.',
+          'error',
+        );
+      } finally {
+        setIsAskingGemini(false);
+      }
+    },
+    [activePersona, getPartnerName, passcodeHash, persistLocalUpdate, runRemoteMutation, showToast, spaceId],
+  );
 
   const sendChatMessage = useCallback(
     async (payload: { content: string; replyToId?: string; imageFile?: File }) => {
@@ -2037,7 +2135,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
       }));
 
-      chatRealtimeRef.current?.sendTyping(activePersona, false).catch(() => {});
+      notifyChatTyping(false);
       chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
       runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
 
@@ -2048,10 +2146,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           tag: 'love-chat-message',
         });
       }
+
+      const geminiPrompt = !payload.imageFile ? parseGeminiPrompt(trimmed) : null;
+      if (geminiPrompt) {
+        void askGeminiInChat(geminiPrompt, message.id);
+      }
     },
     [
       activePersona,
+      askGeminiInChat,
       getPartnerName,
+      notifyChatTyping,
       partnerInChat,
       passcodeHash,
       persistLocalUpdate,
@@ -2562,9 +2667,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         myChatMood,
         partnerChatMood:
           personaMoods[activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy'] ?? null,
+        isAskingGemini,
         nudgePulseAt,
         setMyChatMood,
         sendChatMessage,
+        askGeminiInChat,
         sendChatCard,
         updateMomoCardStatus,
         submitRpsChoice,

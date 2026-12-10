@@ -57,6 +57,7 @@ import {
   getChatMessagePreview,
   mergeChatMessage,
   parseChatCardContent,
+  parseGeminiPrompt,
   toggleChatReaction,
 } from '../chatService';
 import {
@@ -601,5 +602,10 @@ describe('storageService & cryptoService', () => {
     );
     expect(getChatBubbleTheme('lavender').mineBubbleClass).toContain('bg-violet-400');
     expect(getChatWallpaper('starry').label).toBe('Đêm sao tím');
+
+    expect(parseGeminiPrompt('@gemini tối nay ăn gì?')).toBe('tối nay ăn gì?');
+    expect(parseGeminiPrompt('@@gemini thời tiết hôm nay?')).toBe('thời tiết hôm nay?');
+    expect(parseGeminiPrompt('/GEMINI   viết thơ tình')).toBe('viết thơ tình');
+    expect(parseGeminiPrompt('Tin nhắn bình thường')).toBeNull();
   });
 });

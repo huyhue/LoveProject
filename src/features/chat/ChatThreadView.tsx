@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
-  ArrowUpRight,
-  CheckCheck,
+  ArrowDown,
   Dices,
   Film,
   HeartHandshake,
@@ -10,15 +9,13 @@ import {
   Loader2,
   LockOpen,
   Palette,
-  Pin,
   Plus,
-  Reply,
+  Search,
   Send,
   Smartphone,
   Smile,
   Sparkles,
   Swords,
-  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -30,13 +27,11 @@ import {
   resolveChatDisplayName,
 } from '../../services/chatGameService';
 import {
-  CHAT_REACTION_EMOJIS,
   ChatCardKind,
   ChatCardPayload,
   COUPLE_CHAT_MOODS,
   extractSuggestedReminderFromText,
   formatChatDayDivider,
-  formatChatTime,
   getChatMessagePreview,
   getCoupleMoodOption,
   parseChatCardContent,
@@ -46,61 +41,36 @@ import {
 import { formatVnd, summarizeMomoCards } from '../../services/momoService';
 import { ChatMessage } from '../../types/app';
 import { ChatCustomizePanel } from './ChatCustomizePanel';
-import { MiniGameCardBubble } from './MiniGameCardBubble';
+import { ChatMessageItem } from './ChatMessageItem';
 import { MiniGameLauncherPanel } from './MiniGameLauncherPanel';
-import { MomoCardBubble } from './MomoCardBubble';
 import { MomoChatPanel } from './MomoChatPanel';
+
+const INITIAL_VISIBLE_MESSAGES = 60;
+const LOAD_MORE_STEP = 60;
+const NEAR_BOTTOM_PX = 100;
 
 export interface ChatThreadViewProps {
   readonly compact?: boolean;
   readonly quickPhrases?: readonly string[];
 }
 
-function getCardVisualMeta(kind: ChatCardKind) {
-  switch (kind) {
-    case 'watch_party':
-      return {
-        badge: 'Xem phim cùng',
-        cta: 'Vào Xem phim',
-        icon: Film,
-        accentClass: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200',
-      };
-    case 'short_feed':
-      return {
-        badge: 'TikTok & Shorts',
-        cta: 'Vào lướt ngay',
-        icon: Smartphone,
-        accentClass: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
-      };
-    case 'love_jar':
-      return {
-        badge: 'Chiếc Lọ Love Jar',
-        cta: 'Mở Love Jar',
-        icon: HeartHandshake,
-        accentClass: 'border-primary/45 bg-primary/15 text-primary',
-      };
-    case 'wheel':
-      return {
-        badge: 'Hôm nay ăn gì?',
-        cta: 'Mở Vòng quay',
-        icon: Dices,
-        accentClass: 'border-secondary/45 bg-secondary/15 text-secondary',
-      };
-    case 'momo':
-      return {
-        badge: 'MoMo Couple',
-        cta: 'Mở MoMo',
-        icon: Wallet,
-        accentClass: 'border-[#d82d8b]/45 bg-[#d82d8b]/15 text-tertiary',
-      };
-    case 'minigame':
-      return {
-        badge: 'Mini-game',
-        cta: 'Chơi ngay',
-        icon: Swords,
-        accentClass: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
-      };
-  }
+function matchesSearchQuery(
+  msg: ChatMessage,
+  card: ChatCardPayload | null,
+  normalizedQuery: string,
+): boolean {
+  if (!normalizedQuery) return true;
+  if (msg.content.toLowerCase().includes(normalizedQuery)) return true;
+  if (!card) return false;
+  const haystacks = [
+    card.title,
+    card.subtitle,
+    card.ai?.prompt,
+    card.ai?.reply,
+    card.momo?.note,
+    card.momo?.amount ? String(card.momo.amount) : undefined,
+  ];
+  return haystacks.some((val) => val?.toLowerCase().includes(normalizedQuery));
 }
 
 export function ChatThreadView({
@@ -118,6 +88,7 @@ export function ChatThreadView({
     partnerTyping,
     myChatMood,
     partnerChatMood,
+    isAskingGemini,
     setMyChatMood,
     sendChatMessage,
     sendChatCard,
@@ -138,42 +109,89 @@ export function ChatThreadView({
   const [pendingImagePreview, setPendingImagePreview] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [openReactionForId, setOpenReactionForId] = useState<string | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [showMoodPicker, setShowMoodPicker] = useState(false);
   const [showCardMenu, setShowCardMenu] = useState(false);
   const [showMomoComposer, setShowMomoComposer] = useState(false);
   const [showGameLauncher, setShowGameLauncher] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
   const [showMomoSummary, setShowMomoSummary] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_MESSAGES);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
   const [reminderDraft, setReminderDraft] = useState<SuggestedReminderDraft | null>(null);
 
   const chatCustomization = state.theme.chatCustomization;
   const bubbleTheme = getChatBubbleTheme(chatCustomization?.bubbleTheme);
   const wallpaper = getChatWallpaper(chatCustomization?.wallpaper);
-  const displayNameFor = (persona: 'gia_huy' | 'thanh_yen') =>
-    resolveChatDisplayName(persona, getPartnerName(persona), chatCustomization);
+  const partnerAName = getPartnerName('gia_huy');
+  const partnerBName = getPartnerName('thanh_yen');
+  const displayNameFor = useCallback(
+    (persona: 'gia_huy' | 'thanh_yen') =>
+      resolveChatDisplayName(persona, getPartnerName(persona), chatCustomization),
+    [chatCustomization, getPartnerName],
+  );
 
-  const momoSummary = useMemo(() => {
-    const cards = chatMessages
-      .map((m) => parseChatCardContent(m.content))
-      .filter((c): c is ChatCardPayload => Boolean(c && c.kind === 'momo' && c.momo))
-      .map((c) => c.momo!);
-    return summarizeMomoCards(cards);
+  // Parse card payloads once per chatMessages snapshot
+  const parsedCardById = useMemo(() => {
+    const map = new Map<string, ChatCardPayload | null>();
+    for (const m of chatMessages) {
+      map.set(m.id, m.messageType === 'text' ? parseChatCardContent(m.content) : null);
+    }
+    return map;
   }, [chatMessages]);
 
+  const momoSummary = useMemo(() => {
+    const cards = [];
+    for (const card of parsedCardById.values()) {
+      if (card?.kind === 'momo' && card.momo) {
+        cards.push(card.momo);
+      }
+    }
+    return summarizeMomoCards(cards);
+  }, [parsedCardById]);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
   const typingStopTimerRef = useRef<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const isNearBottomRef = useRef(true);
+  const didInitialScrollRef = useRef(false);
+  const prevMessageCountRef = useRef(chatMessages.length);
 
   const partnerPersona = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
+  const partnerDisplayName = displayNameFor(partnerPersona);
+  const partnerLabel = getPartnerName(partnerPersona);
   const isPartnerOnline = onlinePersonas.includes(partnerPersona);
   const myMoodOption = getCoupleMoodOption(myChatMood);
   const partnerMoodOption = getCoupleMoodOption(partnerChatMood);
 
   const messageById = useMemo(() => {
     const map = new Map<string, ChatMessage>();
-    chatMessages.forEach((m) => map.set(m.id, m));
+    for (const m of chatMessages) {
+      map.set(m.id, m);
+    }
     return map;
   }, [chatMessages]);
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredMessages = useMemo(() => {
+    if (!normalizedSearch) return chatMessages;
+    return chatMessages.filter((msg) =>
+      matchesSearchQuery(msg, parsedCardById.get(msg.id) ?? null, normalizedSearch),
+    );
+  }, [chatMessages, normalizedSearch, parsedCardById]);
+
+  const hiddenOlderCount = Math.max(0, filteredMessages.length - visibleCount);
+  const visibleMessages = useMemo(
+    () => (hiddenOlderCount > 0 ? filteredMessages.slice(hiddenOlderCount) : filteredMessages),
+    [filteredMessages, hiddenOlderCount],
+  );
 
   const lastMyMessageId = useMemo(() => {
     for (let i = chatMessages.length - 1; i >= 0; i -= 1) {
@@ -184,20 +202,180 @@ export function ChatThreadView({
     return null;
   }, [activePersona, chatMessages]);
 
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const container = scrollContainerRef.current;
+    if (container && behavior === 'auto') {
+      container.scrollTop = container.scrollHeight;
+    }
+    bottomAnchorRef.current?.scrollIntoView?.({ behavior, block: 'end' });
+    isNearBottomRef.current = true;
+    setShowScrollDown(false);
+    setUnreadBelowCount(0);
+  }, []);
+
+  const handleStreamScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom <= NEAR_BOTTOM_PX;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollDown(!nearBottom);
+    if (nearBottom) {
+      setUnreadBelowCount(0);
+    }
+  }, []);
+
   useEffect(() => {
-    bottomAnchorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-  }, [chatMessages.length, partnerTyping]);
+    if (!isUnlocked) {
+      didInitialScrollRef.current = false;
+      return;
+    }
+
+    if (!didInitialScrollRef.current) {
+      didInitialScrollRef.current = true;
+      prevMessageCountRef.current = chatMessages.length;
+      scrollToBottom('auto');
+      return;
+    }
+
+    const prevCount = prevMessageCountRef.current;
+    const delta = chatMessages.length - prevCount;
+    prevMessageCountRef.current = chatMessages.length;
+
+    if (delta > 0) {
+      const latestMsg = chatMessages[chatMessages.length - 1];
+      if (latestMsg?.sender === activePersona || isNearBottomRef.current) {
+        scrollToBottom('smooth');
+      } else {
+        setUnreadBelowCount((c) => c + delta);
+        setShowScrollDown(true);
+      }
+    }
+  }, [activePersona, chatMessages, isUnlocked, scrollToBottom]);
+
+  useEffect(() => {
+    if (!isUnlocked) return;
+    if ((partnerTyping === partnerPersona || isAskingGemini) && isNearBottomRef.current) {
+      scrollToBottom('smooth');
+    }
+  }, [isAskingGemini, isUnlocked, partnerPersona, partnerTyping, scrollToBottom]);
 
   useEffect(() => {
     return () => {
       if (pendingImagePreview) {
         URL.revokeObjectURL(pendingImagePreview);
       }
+    };
+  }, [pendingImagePreview]);
+
+  useEffect(() => {
+    return () => {
       if (typingStopTimerRef.current) {
         window.clearTimeout(typingStopTimerRef.current);
       }
+      if (highlightTimerRef.current) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      notifyChatTyping(false);
     };
-  }, [pendingImagePreview]);
+  }, [notifyChatTyping]);
+
+  const attachImageFile = useCallback(
+    (file: File) => {
+      if (!file.type.startsWith('image/')) {
+        showToast('Vui lòng chọn tệp hình ảnh hợp lệ.', 'error');
+        return;
+      }
+      setPendingImagePreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(file);
+      });
+      setPendingImageFile(file);
+    },
+    [showToast],
+  );
+
+  const clearPendingImage = useCallback(() => {
+    setPendingImagePreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setPendingImageFile(null);
+  }, []);
+
+  const handleToggleReactionMenu = useCallback((messageId: string) => {
+    setOpenReactionForId((cur) => (cur === messageId ? null : messageId));
+  }, []);
+
+  const handleSelectReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      toggleMessageReaction(messageId, emoji);
+      setOpenReactionForId(null);
+    },
+    [toggleMessageReaction],
+  );
+
+  const handleReplyMessage = useCallback((msg: ChatMessage) => {
+    setReplyTo(msg);
+    setOpenReactionForId(null);
+    textInputRef.current?.focus();
+  }, []);
+
+  const handlePinDailyNote = useCallback(
+    (content: string) => {
+      addDailyNote(content, 'miss_you', true);
+    },
+    [addDailyNote],
+  );
+
+  const handleSuggestReminder = useCallback((content: string) => {
+    setReminderDraft(extractSuggestedReminderFromText(content));
+  }, []);
+
+  const handleNavigateCard = useCallback(
+    (card: ChatCardPayload) => {
+      if (card.kind === 'watch_party') {
+        openFeaturePanel('music_watch', 'movie');
+      } else if (card.kind === 'short_feed') {
+        openFeaturePanel('music_watch', 'shorts');
+      } else if (card.kind === 'love_jar') {
+        openFeaturePanel('memory_jar', 'love_jar');
+      } else {
+        openFeaturePanel('wheel');
+      }
+    },
+    [openFeaturePanel],
+  );
+
+  const handleJumpToMessage = useCallback(
+    (messageId: string) => {
+      const idx = filteredMessages.findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        const neededVisible = filteredMessages.length - idx + 2;
+        if (neededVisible > visibleCount) {
+          setVisibleCount(neededVisible);
+        }
+      }
+
+      const highlightTarget = () => {
+        const container = scrollContainerRef.current;
+        const target = container?.querySelector(`[data-message-id="${messageId}"]`);
+        if (target && 'scrollIntoView' in target) {
+          (target as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        setHighlightedMessageId(messageId);
+        if (highlightTimerRef.current) {
+          window.clearTimeout(highlightTimerRef.current);
+        }
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightedMessageId(null);
+        }, 1400);
+      };
+
+      window.requestAnimationFrame(highlightTarget);
+    },
+    [filteredMessages, visibleCount],
+  );
 
   if (!isUnlocked) {
     return (
@@ -234,42 +412,82 @@ export function ChatThreadView({
     }
   };
 
-  const clearPendingImage = () => {
-    if (pendingImagePreview) {
-      URL.revokeObjectURL(pendingImagePreview);
-    }
-    setPendingImageFile(null);
-    setPendingImagePreview(null);
-  };
-
   const handlePickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (file) attachImageFile(file);
+  };
+
+  const handleInputPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imageItem = items.find((item) => item.type.startsWith('image/'));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      showToast('Vui lòng chọn tệp hình ảnh hợp lệ.', 'error');
-      return;
+    e.preventDefault();
+    attachImageFile(file);
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      if (replyTo) {
+        setReplyTo(null);
+      } else if (openReactionForId) {
+        setOpenReactionForId(null);
+      }
     }
-    clearPendingImage();
-    setPendingImageFile(file);
-    setPendingImagePreview(URL.createObjectURL(file));
+  };
+
+  const handleLoadOlderMessages = () => {
+    const container = scrollContainerRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    const prevScrollTop = container?.scrollTop ?? 0;
+
+    setVisibleCount((prev) => prev + LOAD_MORE_STEP);
+
+    if (container) {
+      window.requestAnimationFrame(() => {
+        const addedHeight = container.scrollHeight - prevScrollHeight;
+        container.scrollTop = prevScrollTop + Math.max(0, addedHeight);
+      });
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if ((!textInput.trim() && !pendingImageFile) || isSending) return;
 
+    const draftText = textInput;
+    const draftReply = replyTo;
+    const imageToSend = pendingImageFile;
+
+    if (!imageToSend) {
+      // Optimistically clear text-only composer immediately for zero input lag
+      setTextInput('');
+      setReplyTo(null);
+      notifyChatTyping(false);
+    }
+
     setIsSending(true);
     try {
       await sendChatMessage({
-        content: textInput,
-        replyToId: replyTo?.id,
-        imageFile: pendingImageFile ?? undefined,
+        content: draftText,
+        replyToId: draftReply?.id,
+        imageFile: imageToSend ?? undefined,
       });
-      setTextInput('');
-      setReplyTo(null);
-      clearPendingImage();
+      if (imageToSend) {
+        setTextInput('');
+        setReplyTo(null);
+        clearPendingImage();
+        notifyChatTyping(false);
+      }
     } catch (err) {
+      if (!imageToSend) {
+        setTextInput((current) => current || draftText);
+        if (draftReply) {
+          setReplyTo((current) => current ?? draftReply);
+        }
+      }
       showToast(err instanceof Error ? err.message : 'Không gửi được tin nhắn.', 'error');
     } finally {
       setIsSending(false);
@@ -345,18 +563,6 @@ export function ChatThreadView({
     await sendChatCard(payload);
   };
 
-  const handleNavigateCard = (card: ChatCardPayload) => {
-    if (card.kind === 'watch_party') {
-      openFeaturePanel('music_watch', 'movie');
-    } else if (card.kind === 'short_feed') {
-      openFeaturePanel('music_watch', 'shorts');
-    } else if (card.kind === 'love_jar') {
-      openFeaturePanel('memory_jar', 'love_jar');
-    } else {
-      openFeaturePanel('wheel');
-    }
-  };
-
   const handleSaveQuickReminder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!reminderDraft || !reminderDraft.title.trim() || !reminderDraft.time) return;
@@ -382,7 +588,7 @@ export function ChatThreadView({
                   : 'bg-white/30'
               }`}
             />
-            <span className="font-medium text-tertiary">{displayNameFor(partnerPersona)}</span>
+            <span className="font-medium text-tertiary">{partnerDisplayName}</span>
             <span className="text-[11px] text-on-surface-variant">
               {partnerTyping === partnerPersona
                 ? 'đang nhập...'
@@ -434,19 +640,45 @@ export function ChatThreadView({
             </button>
 
             {!compact && (
-              <button
-                type="button"
-                onClick={() => setShowCustomize((prev) => !prev)}
-                aria-label="Tùy chỉnh khung chat"
-                title="Biệt danh & Giao diện Chat"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition ${
-                  showCustomize
-                    ? 'border-primary/60 bg-primary/20 text-primary'
-                    : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-tertiary'
-                }`}
-              >
-                <Palette className="h-3.5 w-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSearch((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                      } else {
+                        setSearchQuery('');
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-label="Tìm tin nhắn"
+                  title="Tìm kiếm tin nhắn"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition ${
+                    showSearch || searchQuery
+                      ? 'border-primary/60 bg-primary/20 text-primary'
+                      : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-tertiary'
+                  }`}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowCustomize((prev) => !prev)}
+                  aria-label="Tùy chỉnh khung chat"
+                  title="Biệt danh & Giao diện Chat"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full border transition ${
+                    showCustomize
+                      ? 'border-primary/60 bg-primary/20 text-primary'
+                      : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-tertiary'
+                  }`}
+                >
+                  <Palette className="h-3.5 w-3.5" />
+                </button>
+              </>
             )}
 
             <button
@@ -459,6 +691,37 @@ export function ChatThreadView({
             </button>
           </div>
         </div>
+
+        {showSearch && !compact && (
+          <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/35 px-2.5 py-1">
+            <Search className="h-3.5 w-3.5 shrink-0 text-on-surface-variant" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={`Tìm trong ${chatMessages.length} tin nhắn...`}
+              aria-label="Từ khóa tìm tin nhắn"
+              className="min-h-[26px] flex-1 bg-transparent text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:outline-none"
+            />
+            {normalizedSearch && (
+              <span className="text-[10px] text-on-surface-variant">
+                {filteredMessages.length} kết quả
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setShowSearch(false);
+              }}
+              aria-label="Đóng tìm kiếm tin nhắn"
+              className="rounded-full p-0.5 text-on-surface-variant hover:text-tertiary"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {showMoodPicker && (
           <div className="flex flex-wrap items-center gap-1 pt-0.5">
@@ -511,278 +774,133 @@ export function ChatThreadView({
       {showCustomize && <ChatCustomizePanel onClose={() => setShowCustomize(false)} />}
 
       {/* Messages Stream */}
-      <div
-        className={`flex-1 space-y-2.5 overflow-y-auto px-3 py-3 warm-scroll ${wallpaper.containerClass} ${
-          compact ? 'max-h-[280px] lg:h-[300px] lg:max-h-none' : ''
-        }`}
-      >
-        {chatMessages.length === 0 ? (
-          <div className="flex h-full min-h-[160px] flex-col items-center justify-center text-center">
-            <HeartHandshake className="mb-2 h-7 w-7 text-primary/70" />
-            <p className="text-xs font-medium text-tertiary">Chưa có tin nhắn nào hôm nay</p>
-            <p className="mt-1 text-[11px] text-on-surface-variant">
-              Gửi một câu chào hoặc bấm &ldquo;Ping nhớ bạn&rdquo; bên dưới nhé!
-            </p>
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-              {quickPhrases.map((phrase) => (
-                <button
-                  key={phrase}
-                  type="button"
-                  onClick={() => void sendChatMessage({ content: phrase })}
-                  className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-tertiary transition hover:border-primary/50 hover:bg-primary/15"
-                >
-                  {phrase}
-                </button>
-              ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleStreamScroll}
+          className={`flex-1 space-y-2.5 overflow-y-auto px-3 py-3 warm-scroll ${wallpaper.containerClass} ${
+            compact ? 'max-h-[280px] lg:h-[300px] lg:max-h-none' : ''
+          }`}
+        >
+          {hiddenOlderCount > 0 && (
+            <div className="flex justify-center pb-1">
+              <button
+                type="button"
+                onClick={handleLoadOlderMessages}
+                className="rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[11px] font-medium text-tertiary transition hover:border-primary/45 hover:bg-black/65"
+              >
+                Xem thêm {Math.min(LOAD_MORE_STEP, hiddenOlderCount)}/{hiddenOlderCount} tin nhắn cũ hơn
+              </button>
             </div>
-          </div>
-        ) : (
-          chatMessages.map((msg, idx) => {
-            const isMine = msg.sender === activePersona;
-            const prevMsg = idx > 0 ? chatMessages[idx - 1] : null;
-            const showDayDivider =
-              !prevMsg ||
-              formatChatDayDivider(prevMsg.createdAt) !== formatChatDayDivider(msg.createdAt);
-            const quoted = msg.replyToId ? messageById.get(msg.replyToId) : undefined;
-            const reactionList = Object.entries(msg.reactions ?? {}).filter(([, v]) => Boolean(v));
-            const isLastMineSeen = msg.id === lastMyMessageId && Boolean(msg.readAt);
-            const cardPayload = msg.messageType === 'text' ? parseChatCardContent(msg.content) : null;
-            const cardMeta = cardPayload ? getCardVisualMeta(cardPayload.kind) : null;
-            const CardIcon = cardMeta?.icon;
+          )}
 
-            return (
-              <div key={msg.id} className="space-y-1.5">
-                {showDayDivider && (
-                  <div className="flex justify-center py-1">
-                    <span className="rounded-full bg-black/35 px-2.5 py-0.5 text-[10px] text-on-surface-variant">
-                      {formatChatDayDivider(msg.createdAt)}
-                    </span>
-                  </div>
-                )}
-
-                {msg.messageType === 'nudge' ? (
-                  <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/45 bg-gradient-to-r from-primary/25 to-secondary/20 px-3.5 py-1.5 text-xs font-medium text-tertiary shadow-sm">
-                      <Sparkles className="h-3.5 w-3.5 text-primary" />
-                      <span>
-                        {displayNameFor(msg.sender)}: {msg.content}
-                      </span>
-                      <span className="text-[10px] text-on-surface-variant">
-                        {formatChatTime(msg.createdAt)}
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    className={`group flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                  >
-                    <div
-                      className={`relative max-w-[84%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
-                        isMine
-                          ? `rounded-br-sm ${bubbleTheme.mineBubbleClass}`
-                          : 'rounded-bl-sm border border-white/15 bg-black/40 text-tertiary'
-                      }`}
-                    >
-                      {quoted && (
-                        <div
-                          className={`mb-1.5 rounded-lg border-l-2 px-2 py-1 text-[11px] ${
-                            isMine
-                              ? 'border-on-primary/50 bg-black/15 text-on-primary/85'
-                              : 'border-primary/60 bg-white/5 text-on-surface-variant'
-                          }`}
-                        >
-                          <p className="font-semibold">{displayNameFor(quoted.sender)}</p>
-                          <p className="truncate">{getChatMessagePreview(quoted)}</p>
-                        </div>
-                      )}
-
-                      {cardPayload?.kind === 'momo' && cardPayload.momo ? (
-                        <MomoCardBubble
-                          messageId={msg.id}
-                          momo={cardPayload.momo}
-                          isMine={isMine}
-                        />
-                      ) : cardPayload?.kind === 'minigame' && cardPayload.minigame ? (
-                        <MiniGameCardBubble
-                          messageId={msg.id}
-                          minigame={cardPayload.minigame}
-                          isMine={isMine}
-                        />
-                      ) : cardPayload && cardMeta && CardIcon ? (
-                        <div
-                          className={`rounded-xl border p-2.5 ${
-                            isMine
-                              ? 'border-on-primary/20 bg-black/15 text-on-primary'
-                              : cardMeta.accentClass
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider opacity-90">
-                            <CardIcon className="h-3.5 w-3.5" />
-                            <span>{cardMeta.badge}</span>
-                          </div>
-                          <p className="mt-1 text-xs font-semibold leading-snug">
-                            {cardPayload.title}
-                          </p>
-                          <p className="mt-0.5 text-[11px] opacity-90">{cardPayload.subtitle}</p>
-                          <button
-                            type="button"
-                            onClick={() => handleNavigateCard(cardPayload)}
-                            className={`mt-2 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition hover:brightness-110 ${
-                              isMine
-                                ? 'bg-black/25 text-on-primary'
-                                : 'bg-white/15 text-tertiary'
-                            }`}
-                          >
-                            <span>{cardMeta.cta}</span>
-                            <ArrowUpRight className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          {msg.mediaUrl && (
-                            <a
-                              href={msg.mediaUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mb-1.5 block overflow-hidden rounded-xl"
-                            >
-                              <img
-                                src={msg.mediaUrl}
-                                alt="Ảnh trong trò chuyện"
-                                loading="lazy"
-                                className="max-h-52 w-full object-cover"
-                              />
-                            </a>
-                          )}
-
-                          {msg.content && (
-                            <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-                          )}
-                        </>
-                      )}
-
-                      <div
-                        className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
-                          isMine ? 'text-on-primary/75' : 'text-on-surface-variant'
-                        }`}
-                      >
-                        <span>{formatChatTime(msg.createdAt)}</span>
-                        {isLastMineSeen && <CheckCheck className="h-3 w-3" />}
-                      </div>
-
-                      {reactionList.length > 0 && (
-                        <div
-                          className={`mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] ${
-                            isMine
-                              ? 'border-on-primary/25 bg-black/20 text-tertiary'
-                              : 'border-white/15 bg-black/50 text-tertiary'
-                          }`}
-                        >
-                          {reactionList.map(([p, emoji]) => (
-                            <span key={p} title={getPartnerName(p as 'gia_huy' | 'thanh_yen')}>
-                              {emoji}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Hover / Tap Action Bar */}
-                    <div className="mt-0.5 flex items-center gap-1 opacity-80 transition sm:opacity-0 sm:group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenReactionForId((cur) => (cur === msg.id ? null : msg.id))
-                        }
-                        aria-label="Thả cảm xúc"
-                        className="rounded-full px-1.5 py-0.5 text-[11px] text-on-surface-variant hover:bg-white/10 hover:text-tertiary"
-                      >
-                        ❤️
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReplyTo(msg)}
-                        aria-label="Trả lời tin nhắn"
-                        title="Trả lời"
-                        className="rounded-full p-1 text-on-surface-variant hover:bg-white/10 hover:text-tertiary"
-                      >
-                        <Reply className="h-3 w-3" />
-                      </button>
-                      {msg.content && !cardPayload && !compact && (
-                        <button
-                          type="button"
-                          onClick={() => addDailyNote(msg.content, 'miss_you', true)}
-                          aria-label="Ghim lên màn hình chính"
-                          title="Ghim làm lời nhắn hôm nay"
-                          className="rounded-full p-1 text-on-surface-variant hover:bg-white/10 hover:text-primary"
-                        >
-                          <Pin className="h-3 w-3" />
-                        </button>
-                      )}
-                      {msg.content && !cardPayload && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReminderDraft(extractSuggestedReminderFromText(msg.content))
-                          }
-                          aria-label="Tạo nhắc nhở từ tin nhắn"
-                          title="Đặt nhắc nhở từ tin nhắn"
-                          className="rounded-full p-1 text-on-surface-variant hover:bg-white/10 hover:text-secondary"
-                        >
-                          <AlarmClock className="h-3 w-3" />
-                        </button>
-                      )}
-                      {isMine && (
-                        <button
-                          type="button"
-                          onClick={() => deleteChatMessage(msg.id)}
-                          aria-label="Thu hồi tin nhắn"
-                          title="Thu hồi"
-                          className="rounded-full p-1 text-on-surface-variant hover:bg-white/10 hover:text-rose-300"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-
-                    {openReactionForId === msg.id && (
-                      <div className="mt-1 flex items-center gap-1 rounded-full border border-white/15 bg-black/75 px-2 py-1 backdrop-blur-md">
-                        {CHAT_REACTION_EMOJIS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() => {
-                              toggleMessageReaction(msg.id, emoji);
-                              setOpenReactionForId(null);
-                            }}
-                            className="rounded-full px-1 text-sm transition hover:scale-125"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {isLastMineSeen && (
-                      <span className="mt-0.5 text-[10px] text-on-surface-variant">
-                        {getPartnerName(partnerPersona)} đã xem
-                      </span>
-                    )}
-                  </div>
-                )}
+          {visibleMessages.length === 0 ? (
+            normalizedSearch ? (
+              <div className="flex h-full min-h-[140px] flex-col items-center justify-center text-center">
+                <Search className="mb-2 h-6 w-6 text-on-surface-variant/70" />
+                <p className="text-xs font-medium text-tertiary">
+                  Không tìm thấy tin nhắn khớp &ldquo;{searchQuery.trim()}&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="mt-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] text-primary hover:bg-white/10"
+                >
+                  Xóa bộ lọc
+                </button>
               </div>
-            );
-          })
-        )}
+            ) : (
+              <div className="flex h-full min-h-[160px] flex-col items-center justify-center text-center">
+                <HeartHandshake className="mb-2 h-7 w-7 text-primary/70" />
+                <p className="text-xs font-medium text-tertiary">Chưa có tin nhắn nào hôm nay</p>
+                <p className="mt-1 text-[11px] text-on-surface-variant">
+                  Gửi một câu chào hoặc bấm &ldquo;Ping nhớ bạn&rdquo; bên dưới nhé!
+                </p>
+                <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+                  {quickPhrases.map((phrase) => (
+                    <button
+                      key={phrase}
+                      type="button"
+                      onClick={() => void sendChatMessage({ content: phrase })}
+                      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-tertiary transition hover:border-primary/50 hover:bg-primary/15"
+                    >
+                      {phrase}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          ) : (
+            visibleMessages.map((msg, idx) => {
+              const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+              const showDayDivider =
+                !prevMsg ||
+                formatChatDayDivider(prevMsg.createdAt) !== formatChatDayDivider(msg.createdAt);
+              const quoted = msg.replyToId ? messageById.get(msg.replyToId) : undefined;
+              const cardPayload = parsedCardById.get(msg.id) ?? null;
 
-        {partnerTyping === partnerPersona && (
-          <div className="flex justify-start">
-            <span className="rounded-full border border-white/10 bg-black/35 px-3 py-1 text-[11px] italic text-on-surface-variant">
-              {getPartnerName(partnerPersona)} đang nhập...
+              return (
+                <ChatMessageItem
+                  key={msg.id}
+                  msg={msg}
+                  showDayDivider={showDayDivider}
+                  isMine={msg.sender === activePersona}
+                  isLastMineSeen={msg.id === lastMyMessageId && Boolean(msg.readAt)}
+                  isHighlighted={highlightedMessageId === msg.id}
+                  isReactionOpen={openReactionForId === msg.id}
+                  compact={compact}
+                  mineBubbleClass={bubbleTheme.mineBubbleClass}
+                  cardPayload={cardPayload}
+                  quoted={quoted}
+                  senderLabel={displayNameFor(msg.sender)}
+                  quotedSenderLabel={quoted ? displayNameFor(quoted.sender) : null}
+                  partnerLabel={partnerLabel}
+                  partnerAName={partnerAName}
+                  partnerBName={partnerBName}
+                  onToggleReactionMenu={handleToggleReactionMenu}
+                  onSelectReaction={handleSelectReaction}
+                  onReply={handleReplyMessage}
+                  onPinDailyNote={handlePinDailyNote}
+                  onSuggestReminder={handleSuggestReminder}
+                  onDeleteMessage={deleteChatMessage}
+                  onNavigateCard={handleNavigateCard}
+                  onJumpToMessage={handleJumpToMessage}
+                />
+              );
+            })
+          )}
+
+          {partnerTyping === partnerPersona && (
+            <div className="flex justify-start">
+              <span className="rounded-full border border-white/10 bg-black/35 px-3 py-1 text-[11px] italic text-on-surface-variant">
+                {partnerDisplayName} đang nhập...
+              </span>
+            </div>
+          )}
+          {isAskingGemini && (
+            <div className="flex justify-start">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 text-[11px] text-violet-200">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                <span>Gemini đang suy nghĩ...</span>
+              </span>
+            </div>
+          )}
+          <div ref={bottomAnchorRef} />
+        </div>
+
+        {(showScrollDown || unreadBelowCount > 0) && (
+          <button
+            type="button"
+            onClick={() => scrollToBottom('smooth')}
+            aria-label="Cuộn xuống tin nhắn mới nhất"
+            className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 rounded-full border border-primary/45 bg-black/80 px-3 py-1.5 text-[11px] font-semibold text-primary shadow-lg backdrop-blur-md transition hover:bg-black/95 active:scale-95"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+            <span>
+              {unreadBelowCount > 0 ? `${unreadBelowCount} tin nhắn mới` : 'Xuống cuối'}
             </span>
-          </div>
+          </button>
         )}
-        <div ref={bottomAnchorRef} />
       </div>
 
       {/* Quick Reminder Mini-Bar from Chat Message */}
@@ -912,98 +1030,101 @@ export function ChatThreadView({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-2">
-        {replyTo && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-[11px]">
-            <div className="min-w-0">
-              <span className="font-semibold text-primary">
-                Đang trả lời {getPartnerName(replyTo.sender)}:
-              </span>{' '}
-              <span className="truncate text-tertiary">{getChatMessagePreview(replyTo)}</span>
+          {replyTo && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-[11px]">
+              <div className="min-w-0">
+                <span className="font-semibold text-primary">
+                  Đang trả lời {getPartnerName(replyTo.sender)}:
+                </span>{' '}
+                <span className="truncate text-tertiary">{getChatMessagePreview(replyTo)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                aria-label="Hủy trả lời"
+                className="text-on-surface-variant hover:text-tertiary"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setReplyTo(null)}
-              aria-label="Hủy trả lời"
-              className="text-on-surface-variant hover:text-tertiary"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
+          )}
 
-        {pendingImagePreview && (
-          <div className="relative inline-block">
-            <img
-              src={pendingImagePreview}
-              alt="Ảnh chuẩn bị gửi"
-              className="h-16 w-16 rounded-xl border border-white/20 object-cover"
-            />
-            <button
-              type="button"
-              onClick={clearPendingImage}
-              aria-label="Bỏ ảnh"
-              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-tertiary"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-        )}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handlePickImage}
-          className="hidden"
-        />
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowCardMenu((prev) => !prev)}
-            aria-label="Mở thẻ kết nối couple"
-            title="Gửi thẻ kết nối (Xem phim, TikTok, Love Jar, Vòng quay)"
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
-              showCardMenu
-                ? 'border-primary/60 bg-primary/20 text-primary'
-                : 'border-white/15 bg-white/5 text-on-surface-variant hover:bg-white/15 hover:text-tertiary'
-            }`}
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label="Gửi ảnh trong chat"
-            title="Gửi ảnh"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-on-surface-variant transition hover:bg-white/15 hover:text-tertiary"
-          >
-            <ImagePlus className="h-4 w-4" />
-          </button>
+          {pendingImagePreview && (
+            <div className="relative inline-block">
+              <img
+                src={pendingImagePreview}
+                alt="Ảnh chuẩn bị gửi"
+                className="h-16 w-16 rounded-xl border border-white/20 object-cover"
+              />
+              <button
+                type="button"
+                onClick={clearPendingImage}
+                aria-label="Bỏ ảnh"
+                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-tertiary"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
 
           <input
-            type="text"
-            value={textInput}
-            onChange={(e) => handleInputChange(e.target.value)}
-            placeholder="Nhắn gì đó cho người thương..."
-            maxLength={1000}
-            className="min-h-[38px] flex-1 rounded-full border border-white/15 bg-black/35 px-3.5 text-base text-tertiary placeholder:text-xs placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none sm:text-xs"
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePickImage}
+            className="hidden"
           />
 
-          <button
-            type="submit"
-            disabled={isSending || (!textInput.trim() && !pendingImageFile)}
-            aria-label="Gửi tin nhắn"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow transition hover:brightness-105 disabled:opacity-45"
-          >
-            {isSending ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Send className="h-4 w-4" />
-            )}
-          </button>
-        </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowCardMenu((prev) => !prev)}
+              aria-label="Mở thẻ kết nối couple"
+              title="Gửi thẻ kết nối (Xem phim, TikTok, Love Jar, Vòng quay)"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
+                showCardMenu
+                  ? 'border-primary/60 bg-primary/20 text-primary'
+                  : 'border-white/15 bg-white/5 text-on-surface-variant hover:bg-white/15 hover:text-tertiary'
+              }`}
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Gửi ảnh trong chat"
+              title="Gửi ảnh"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-on-surface-variant transition hover:bg-white/15 hover:text-tertiary"
+            >
+              <ImagePlus className="h-4 w-4" />
+            </button>
+
+            <input
+              ref={textInputRef}
+              type="text"
+              value={textInput}
+              onChange={(e) => handleInputChange(e.target.value)}
+              onPaste={handleInputPaste}
+              onKeyDown={handleInputKeyDown}
+              placeholder="Nhắn gì đó cho người thương (hoặc @@gemini)..."
+              maxLength={1000}
+              className="min-h-[38px] flex-1 rounded-full border border-white/15 bg-black/35 px-3.5 text-base text-tertiary placeholder:text-xs placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none sm:text-xs"
+            />
+
+            <button
+              type="submit"
+              disabled={isSending || (!textInput.trim() && !pendingImageFile)}
+              aria-label="Gửi tin nhắn"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow transition hover:brightness-105 disabled:opacity-45"
+            >
+              {isSending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </form>
       </div>
     </div>
