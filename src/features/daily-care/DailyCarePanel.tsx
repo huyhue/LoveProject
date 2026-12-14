@@ -172,7 +172,6 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
         <RemindersTabContent />
       ) : mode === 'today' ? (
         <div className="space-y-6">
-          <DailyDeepTalkCard />
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left: Daily Love Note Composer & Feed */}
           <div className="space-y-5 lg:col-span-6">
@@ -563,6 +562,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             </div>
           </div>
         </div>
+        <DailyDeepTalkCard />
         </div>
       ) : (
         /* History Tab */
