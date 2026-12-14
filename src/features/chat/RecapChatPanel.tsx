@@ -32,8 +32,10 @@ export function RecapChatPanel({ onClose }: RecapChatPanelProps) {
       : previewStats.momoTotalAmount;
 
   const handleGenerate = async () => {
-    await sendMonthlyRecapToChat(selectedMonth);
-    onClose();
+    const sent = await sendMonthlyRecapToChat(selectedMonth);
+    if (sent) {
+      onClose();
+    }
   };
 
   return (

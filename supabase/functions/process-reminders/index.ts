@@ -29,6 +29,29 @@ interface SubscriptionRow {
   auth: string;
 }
 
+interface DeepTalkReminderCfg {
+  enabled?: boolean;
+  time?: string;
+  onlyIfUnanswered?: boolean;
+  timezoneOffsetMinutes?: number;
+  lastSentDate?: string;
+}
+
+interface CoupleSpaceThemeRow {
+  id: string;
+  theme_config?: {
+    deepTalkReminder?: DeepTalkReminderCfg;
+    deepTalkByDate?: Record<
+      string,
+      {
+        question?: string;
+        answers?: Record<string, { text?: string } | undefined>;
+      }
+    >;
+    [key: string]: unknown;
+  } | null;
+}
+
 function getServiceKey(): string {
   const direct = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (direct) return direct;
@@ -55,6 +78,55 @@ function toLocalDateAndTime(utcMs: number, offsetMinutes: number) {
     dateKey: `${year}-${month}-${day}`,
     timeHHmm: `${hour}:${minute}`,
   };
+}
+
+async function sendWebPushToSpaceSubscriptions(params: {
+  admin: ReturnType<typeof createClient>;
+  spaceId: string;
+  sec?: SecretRow;
+  payload: { title: string; body: string; url: string; tag: string };
+}): Promise<number> {
+  const { admin, spaceId, sec, payload } = params;
+  const vapidPublic = Deno.env.get("VAPID_PUBLIC_KEY") || sec?.vapid_public_key;
+  const vapidPrivate = Deno.env.get("VAPID_PRIVATE_KEY") || sec?.vapid_private_key;
+  if (!vapidPublic || !vapidPrivate) return 0;
+
+  webpush.setVapidDetails("mailto:love@yeumoingay.app", vapidPublic, vapidPrivate);
+
+  const { data: subs } = await admin
+    .from("push_subscriptions")
+    .select("id, space_id, endpoint, p256dh, auth")
+    .eq("space_id", spaceId);
+
+  const payloadJson = JSON.stringify(payload);
+  const staleIds: string[] = [];
+  let sent = 0;
+
+  await Promise.all(
+    ((subs ?? []) as SubscriptionRow[]).map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
+          },
+          payloadJson,
+        );
+        sent += 1;
+      } catch (err: unknown) {
+        const statusCode = (err as { statusCode?: number })?.statusCode;
+        if (statusCode === 404 || statusCode === 410) {
+          staleIds.push(sub.id);
+        }
+      }
+    }),
+  );
+
+  if (staleIds.length > 0) {
+    await admin.from("push_subscriptions").delete().in("id", staleIds);
+  }
+
+  return sent;
 }
 
 Deno.serve(async (req: Request) => {
@@ -153,53 +225,82 @@ Deno.serve(async (req: Request) => {
       if (!claimed) continue;
       triggeredCount += 1;
 
-      const sec = secretBySpace.get(rem.space_id);
-      const vapidPublic = Deno.env.get("VAPID_PUBLIC_KEY") || sec?.vapid_public_key;
-      const vapidPrivate = Deno.env.get("VAPID_PRIVATE_KEY") || sec?.vapid_private_key;
-      if (!vapidPublic || !vapidPrivate) continue;
-
-      webpush.setVapidDetails("mailto:love@yeumoingay.app", vapidPublic, vapidPrivate);
-
-      const { data: subs } = await admin
-        .from("push_subscriptions")
-        .select("id, space_id, endpoint, p256dh, auth")
-        .eq("space_id", rem.space_id);
-
-      const payloadJson = JSON.stringify({
-        title: `Nhắc nhở lúc ${rem.remind_time}`,
-        body: rem.title,
-        url: "/",
-        tag: `reminder-${rem.id}-${dateKey}`,
+      sentCount += await sendWebPushToSpaceSubscriptions({
+        admin,
+        spaceId: rem.space_id,
+        sec: secretBySpace.get(rem.space_id),
+        payload: {
+          title: `Nhắc nhở lúc ${rem.remind_time}`,
+          body: rem.title,
+          url: "/",
+          tag: `reminder-${rem.id}-${dateKey}`,
+        },
       });
+    }
 
-      const staleIds: string[] = [];
-      await Promise.all(
-        ((subs ?? []) as SubscriptionRow[]).map(async (sub) => {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: sub.endpoint,
-                keys: { p256dh: sub.p256dh, auth: sub.auth },
-              },
-              payloadJson,
-            );
-            sentCount += 1;
-          } catch (err: unknown) {
-            const statusCode = (err as { statusCode?: number })?.statusCode;
-            if (statusCode === 404 || statusCode === 410) {
-              staleIds.push(sub.id);
-            }
-          }
-        }),
+    // Scheduled nightly Deep Talk reminders configured in couple_spaces.theme_config
+    const { data: spaces } = await admin
+      .from("couple_spaces")
+      .select("id, theme_config");
+
+    let deepTalkTriggeredCount = 0;
+    for (const sp of (spaces ?? []) as CoupleSpaceThemeRow[]) {
+      const themeCfg = sp.theme_config;
+      const dtCfg = themeCfg?.deepTalkReminder;
+      if (!dtCfg?.enabled) continue;
+
+      const offset = Number.isFinite(dtCfg.timezoneOffsetMinutes)
+        ? Number(dtCfg.timezoneOffsetMinutes)
+        : 420;
+      const { dateKey, timeHHmm } = toLocalDateAndTime(nowMs, offset);
+
+      if (dtCfg.lastSentDate === dateKey) continue;
+      if ((dtCfg.time || "20:30") !== timeHHmm) continue;
+
+      const todayEntry = themeCfg?.deepTalkByDate?.[dateKey];
+      const answers = todayEntry?.answers;
+      const hasAnyAnswer = Boolean(
+        answers?.gia_huy?.text?.trim() || answers?.thanh_yen?.text?.trim(),
       );
-
-      if (staleIds.length > 0) {
-        await admin.from("push_subscriptions").delete().in("id", staleIds);
+      if (dtCfg.onlyIfUnanswered !== false && hasAnyAnswer) {
+        continue;
       }
+
+      const nextThemeCfg = {
+        ...themeCfg,
+        deepTalkReminder: {
+          ...dtCfg,
+          lastSentDate: dateKey,
+        },
+      };
+
+      const { error: updErr } = await admin
+        .from("couple_spaces")
+        .update({ theme_config: nextThemeCfg, updated_at: new Date().toISOString() })
+        .eq("id", sp.id);
+
+      if (updErr) continue;
+      deepTalkTriggeredCount += 1;
+
+      const questionPreview = todayEntry?.question?.trim()
+        ? `“${todayEntry.question.trim().slice(0, 85)}”`
+        : "Vào trả lời câu hỏi Deep Talk tối nay cùng nhau nhé!";
+
+      sentCount += await sendWebPushToSpaceSubscriptions({
+        admin,
+        spaceId: sp.id,
+        sec: secretBySpace.get(sp.id),
+        payload: {
+          title: `💬 Deep Talk lúc ${dtCfg.time || "20:30"}`,
+          body: questionPreview,
+          url: "/",
+          tag: `deep-talk-reminder-${dateKey}`,
+        },
+      });
     }
 
     return new Response(
-      JSON.stringify({ ok: true, triggeredCount, sentCount }),
+      JSON.stringify({ ok: true, triggeredCount, deepTalkTriggeredCount, sentCount }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   } catch (err: unknown) {

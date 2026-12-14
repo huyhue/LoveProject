@@ -8,6 +8,13 @@ export interface DurationBreakdown {
   days: number;
 }
 
+export interface CountdownBreakdown extends DurationBreakdown {
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isToday: boolean;
+}
+
 export interface UpcomingMilestone {
   id: string;
   title: string;
@@ -224,4 +231,61 @@ export function getUpcomingMilestones(
   return candidates
     .sort((a, b) => a.daysRemaining - b.daysRemaining || a.title.localeCompare(b.title))
     .slice(0, limit);
+}
+
+/**
+ * Computes exact remaining calendar breakdown (years, months, days, hours, minutes, seconds)
+ * from `now` until midnight starting `targetDateKey`.
+ */
+export function calculateCountdownBreakdown(
+  targetDateKey: string,
+  now: Date = new Date(),
+): CountdownBreakdown {
+  const { year, month, day } = parseDateKeyParts(targetDateKey);
+  const targetStart = new Date(year, month - 1, day, 0, 0, 0, 0);
+
+  if (now.getTime() >= targetStart.getTime()) {
+    return {
+      years: 0,
+      months: 0,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      isToday: true,
+    };
+  }
+
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  const msUntilMidnight = endOfToday.getTime() - now.getTime();
+  const isExactMidnight = msUntilMidnight >= 86_400_000;
+
+  let hours = 0;
+  let minutes = 0;
+  let seconds = 0;
+  let calendarBaseDate = now;
+
+  if (!isExactMidnight) {
+    const totalSec = Math.max(0, Math.floor(msUntilMidnight / 1000));
+    hours = Math.floor(totalSec / 3600);
+    minutes = Math.floor((totalSec % 3600) / 60);
+    seconds = totalSec % 60;
+    calendarBaseDate = endOfToday;
+  }
+
+  const calendarBaseKey = getLocalDateKey(calendarBaseDate);
+  const dateDiff =
+    targetStart.getTime() > calendarBaseDate.getTime()
+      ? calculateDurationBreakdown(calendarBaseKey, targetStart)
+      : { years: 0, months: 0, days: 0 };
+
+  return {
+    years: dateDiff.years,
+    months: dateDiff.months,
+    days: dateDiff.days,
+    hours,
+    minutes,
+    seconds,
+    isToday: false,
+  };
 }

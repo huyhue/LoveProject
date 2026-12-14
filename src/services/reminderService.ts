@@ -65,14 +65,14 @@ export function buildReminderPushPayload(reminder: LoveReminder, dateKey: string
   };
 }
 
-export async function showLocalReminderNotification(
-  reminder: LoveReminder,
-  dateKey: string,
-): Promise<void> {
+export async function showBrowserNotification(payload: {
+  title: string;
+  body: string;
+  tag: string;
+}): Promise<void> {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const payload = buildReminderPushPayload(reminder, dateKey);
   const options: NotificationOptions = {
     body: payload.body,
     icon: '/icons/icon-192.png',
@@ -94,4 +94,11 @@ export async function showLocalReminderNotification(
   } catch {
     // Ignore browser notification constraints when inactive
   }
+}
+
+export async function showLocalReminderNotification(
+  reminder: LoveReminder,
+  dateKey: string,
+): Promise<void> {
+  await showBrowserNotification(buildReminderPushPayload(reminder, dateKey));
 }

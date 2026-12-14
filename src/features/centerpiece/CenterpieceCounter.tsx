@@ -4,7 +4,6 @@ import {
   CalendarHeart,
   Cake,
   ChevronDown,
-  ChevronUp,
   Clock,
   Dices,
   Eye,
@@ -24,12 +23,15 @@ import {
   getTimeOfDayGreeting,
   getUpcomingMilestones,
 } from '../../services/dateCalculator';
+import { describeDatePlanCountdown } from '../../services/datePlannerService';
 import { resolveCoupleAtmosphere } from '../../services/moodAtmosphereService';
 import { describeReminderSchedule, getCurrentTimeHHmm } from '../../services/reminderService';
+import { MilestoneDigitalClockGrid } from './MilestoneDigitalClockGrid';
 import {
   CustomMilestone,
   DailyDeepTalkEntry,
   DailyLoveNote,
+  DatePlanItem,
   LoveReminder,
   PersonaId,
   WatchPartyState,
@@ -42,13 +44,16 @@ export interface CenterpieceCounterProps {
   readonly reminders?: LoveReminder[];
   readonly watchParty?: WatchPartyState;
   readonly todayDeepTalk?: DailyDeepTalkEntry;
+  readonly nextDatePlan?: DatePlanItem | null;
   readonly myChatMood?: CoupleMoodId | null;
   readonly partnerChatMood?: CoupleMoodId | null;
   readonly activePersona?: PersonaId;
   readonly now: Date;
   readonly getPartnerName: (id: PersonaId) => string;
   readonly onOpenDailyCare: () => void;
+  readonly onOpenDeepTalk?: () => void;
   readonly onOpenReminders?: () => void;
+  readonly onOpenDatePlanner?: () => void;
   readonly onOpenWheel?: () => void;
   readonly onOpenWatchParty?: () => void;
   readonly onOpenChat?: () => void;
@@ -61,13 +66,16 @@ export function CenterpieceCounter({
   reminders = [],
   watchParty,
   todayDeepTalk,
+  nextDatePlan = null,
   myChatMood = null,
   partnerChatMood = null,
   activePersona = 'gia_huy',
   now,
   getPartnerName,
   onOpenDailyCare,
+  onOpenDeepTalk,
   onOpenReminders,
+  onOpenDatePlanner,
   onOpenWheel,
   onOpenWatchParty,
   onOpenChat,
@@ -178,13 +186,31 @@ export function CenterpieceCounter({
             </div>
           </button>
 
-          {/* Quick Action Pills: Live Mood Atmosphere + Upcoming Reminder + Wheel + Live Watch Party */}
-          {(coupleAtmosphere.preset || todayDeepTalk || nextReminder || onOpenWheel || (watchParty && onOpenWatchParty)) && (
+          {/* Quick Action Pills: Upcoming Date Plan + Deep Talk + Mood + Reminder + Wheel + Watch Party */}
+          {(nextDatePlan || coupleAtmosphere.preset || todayDeepTalk || nextReminder || onOpenWheel || (watchParty && onOpenWatchParty)) && (
             <div className="mt-3 flex max-w-full flex-wrap items-center justify-center gap-2">
+              {nextDatePlan && (
+                <button
+                  type="button"
+                  onClick={onOpenDatePlanner ?? onOpenDailyCare}
+                  data-testid="home-date-countdown-pill"
+                  title={nextDatePlan.placeName ? `Địa điểm: ${nextDatePlan.placeName}` : nextDatePlan.title}
+                  className="glass-pill inline-flex max-w-full items-center gap-1.5 rounded-full border border-rose-300/45 bg-rose-500/20 px-3.5 py-1.5 text-xs font-medium text-rose-100 transition hover:bg-rose-500/30 active:scale-95"
+                >
+                  <CalendarHeart className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                  <span className="truncate">
+                    <strong className="font-semibold">
+                      {describeDatePlanCountdown(nextDatePlan, now).label}
+                    </strong>{' '}
+                    · {nextDatePlan.title}
+                  </span>
+                </button>
+              )}
+
               {todayDeepTalk && (
                 <button
                   type="button"
-                  onClick={onOpenDailyCare}
+                  onClick={onOpenDeepTalk ?? onOpenDailyCare}
                   data-testid="home-deep-talk-pill"
                   title={todayDeepTalk.question}
                   className="glass-pill inline-flex max-w-full items-center gap-1.5 rounded-full border border-violet-300/40 bg-violet-500/15 px-3.5 py-1.5 text-xs font-medium text-violet-100 transition hover:bg-violet-500/25 active:scale-95"
@@ -194,7 +220,7 @@ export function CenterpieceCounter({
                     {todayDeepTalk.answers?.[partnerPersona]?.text && !todayDeepTalk.answers?.[activePersona]?.text
                       ? `Deep Talk · ${getPartnerName(partnerPersona)} đang chờ bạn 🔒`
                       : todayDeepTalk.answers?.[partnerPersona]?.text && todayDeepTalk.answers?.[activePersona]?.text
-                        ? 'Deep Talk · Đã trả lời cùng nhau ✨'
+                        ? 'Deep Talk✨'
                         : 'Câu hỏi mỗi ngày · Deep Talk'}
                   </span>
                 </button>
@@ -274,42 +300,14 @@ export function CenterpieceCounter({
             </div>
           )}
 
-          {/* Compact Upcoming Milestones (1 nearest pill by default, expandable) */}
+          {/* Compact Upcoming Milestones (1 nearest pill by default, expandable to digital clocks) */}
           {upcoming.length > 0 && (
-            <div className="mt-3.5 w-full max-w-3xl sm:mt-4">
+            <div className="mt-3.5 w-full max-w-4xl sm:mt-4">
               {showAllMilestones ? (
-                <div className="space-y-2">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2.5">
-                    {upcoming.map((ms) => (
-                      <div
-                        key={ms.id}
-                        className="glass-card flex items-center gap-3 rounded-2xl px-4 py-2.5 text-left sm:py-3"
-                      >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary/15 text-secondary">
-                          {ms.type === 'custom' ? (
-                            <Cake className="h-4 w-4" />
-                          ) : (
-                            <Flag className="h-4 w-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-on-surface-variant">
-                            {ms.daysRemaining === 0 ? 'Hôm nay!' : `Còn ${ms.daysRemaining} ngày`}
-                          </p>
-                          <p className="text-xs font-semibold leading-snug text-tertiary">{ms.title}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllMilestones(false)}
-                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] text-on-surface-variant hover:text-tertiary"
-                  >
-                    <ChevronUp className="h-3.5 w-3.5" />
-                    <span>Thu gọn mốc kỷ niệm</span>
-                  </button>
-                </div>
+                <MilestoneDigitalClockGrid
+                  upcoming={upcoming}
+                  onCollapse={() => setShowAllMilestones(false)}
+                />
               ) : (
                 <div className="flex justify-center">
                   <button

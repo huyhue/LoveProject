@@ -214,6 +214,37 @@ export interface DailyDeepTalkEntry {
   updatedAt: string;
 }
 
+export interface DeepTalkReminderConfig {
+  enabled: boolean;
+  time: string; // HH:mm
+  onlyIfUnanswered: boolean;
+  timezoneOffsetMinutes: number;
+  lastSentDate?: string; // YYYY-MM-DD
+}
+
+export interface DatePlanChecklistItem {
+  id: string;
+  label: string;
+  checkedBy: PersonaId[];
+}
+
+export interface DatePlanItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  placeName?: string;
+  lat?: number;
+  lng?: number;
+  budgetVnd?: number;
+  note?: string;
+  checklist: DatePlanChecklistItem[];
+  status: 'upcoming' | 'completed';
+  createdBy: PersonaId;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ThemeConfig {
   activeTheme: ThemeId;
   customBackgroundBase64?: string;
@@ -225,6 +256,8 @@ export interface ThemeConfig {
   paymentProfiles?: Partial<Record<PersonaId, CouplePaymentProfile>>;
   chatCustomization?: ChatCustomizationConfig;
   deepTalkByDate?: Record<string, DailyDeepTalkEntry>;
+  deepTalkReminder?: DeepTalkReminderConfig;
+  datePlans?: DatePlanItem[];
 }
 
 export type AlbumMediaType = 'image' | 'video';

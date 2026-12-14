@@ -165,21 +165,25 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
       return;
     }
 
-    addMemory({
-      title: memTitle,
-      date: memDate,
-      story: memStory,
-      tag: memTag,
-      imageBase64: memPhotos[0],
-      extraImageBase64: memPhotos[1],
-      ...(memLocation.enabled
-        ? {
-            placeName: memLocation.placeName,
-            lat: memLocation.lat,
-            lng: memLocation.lng,
-          }
-        : {}),
-    });
+    if (
+      !addMemory({
+        title: memTitle,
+        date: memDate,
+        story: memStory,
+        tag: memTag,
+        imageBase64: memPhotos[0],
+        extraImageBase64: memPhotos[1],
+        ...(memLocation.enabled
+          ? {
+              placeName: memLocation.placeName,
+              lat: memLocation.lat,
+              lng: memLocation.lng,
+            }
+          : {}),
+      })
+    ) {
+      return;
+    }
 
     setMemTitle('');
     setMemStory('');
@@ -225,7 +229,7 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
   const handleCreateSlip = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSlipContent.trim()) return;
-    addLoveJarSlip(newSlipCategory, newSlipContent);
+    if (!addLoveJarSlip(newSlipCategory, newSlipContent)) return;
     setNewSlipContent('');
     setShowSlipForm(false);
   };

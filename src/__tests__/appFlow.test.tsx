@@ -1,3 +1,5 @@
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +29,8 @@ vi.mock('../services/supabaseRepository', async () => {
     insertLoveJarSlipDb: vi.fn(async () => {}),
     deleteLoveJarSlipDb: vi.fn(async () => {}),
     updateCoupleSpaceDb: vi.fn(async () => {}),
+    updateThemeFieldsDb: vi.fn(async () => {}),
+    updateMusicFieldsDb: vi.fn(async () => {}),
     insertCustomMilestoneDb: vi.fn(async () => {}),
     deleteCustomMilestoneDb: vi.fn(async () => {}),
     importBackupToSupabaseDb: vi.fn(async () => {}),
@@ -71,11 +75,19 @@ vi.mock('../services/supabaseRepository', async () => {
       async (_sid: string, _hash: string, params: { prompt: string }) => ({
         reply: params.prompt.includes('Daily Deep Talk')
           ? 'Hôm nay điều nhỏ nào của người thương làm bạn thấy ấm lòng nhất?'
-          : `Gợi ý từ Gemini cho "${params.prompt}": Ăn lẩu Thái ấm bụng nhé!`,
+          : params.prompt.includes('Couple Quiz')
+            ? JSON.stringify([
+                { question: 'Ai dậy trễ hơn vào cuối tuần?', options: ['Gia Huy', 'Thanh Yên', 'Bằng nhau'] },
+                { question: 'Tối nay ăn gì hợp lý?', options: ['Lẩu Thái', 'Bún bò', 'Pizza'] },
+                { question: 'Đi chơi hay thích làm gì?', options: ['Chụp ảnh', 'Ăn vặt', 'Xem phim'] },
+              ])
+            : `Gợi ý từ Gemini cho "${params.prompt}": Ăn lẩu Thái ấm bụng nhé!`,
         model: 'gemini-3.8-flash',
       }),
     ),
     saveDeepTalkEntryDb: vi.fn(async () => {}),
+    saveDeepTalkReminderConfigDb: vi.fn(async () => {}),
+    saveDatePlansDb: vi.fn(async () => {}),
     markChatMessagesReadDb: vi.fn(async () => {}),
     deleteChatMessageDb: vi.fn(async () => {}),
     subscribeChatRealtime: vi.fn(() => ({
@@ -104,12 +116,15 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    vi.clearAllMocks();
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
   });
 
   afterEach(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     act(() => {
       root.unmount();
     });
@@ -1428,5 +1443,394 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
 
     expect(deepTalkCard?.textContent).toContain('Lúc em nhắn chúc anh đi làm vui vẻ sáng nay!');
     expect(deepTalkCard?.textContent).toContain('Đã lưu câu trả lời hôm nay');
+
+    const toggleEveningBtn = container.querySelector(
+      'button[aria-label="Bật tắt nhắc Deep Talk buổi tối"]',
+    ) as HTMLButtonElement;
+    expect(toggleEveningBtn).toBeTruthy();
+    expect(toggleEveningBtn.textContent).toContain('Đang tắt');
+
+    await act(async () => {
+      toggleEveningBtn.click();
+    });
+    expect(toggleEveningBtn.textContent).toContain('Đang bật');
+
+    const timeInput = container.querySelector(
+      'input[aria-label="Giờ nhắc Deep Talk cố định"]',
+    ) as HTMLInputElement;
+    expect(timeInput.value).toBe('20:30');
+  });
+
+  it('launches Gemini Couple Quiz (Đoán ý nhau) in Chat and submits answers step by step', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+
+    const miniGameMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mini-game couple'),
+    );
+    await act(async () => {
+      miniGameMenuBtn!.click();
+    });
+
+    const quizTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Đoán ý nhau'),
+    );
+    expect(quizTabBtn).toBeTruthy();
+    await act(async () => {
+      quizTabBtn!.click();
+    });
+
+    const createQuizBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhờ Gemini tạo Quiz Đoán ý nhau'),
+    );
+    expect(createQuizBtn).toBeTruthy();
+    await act(async () => {
+      createQuizBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const quizCard = container.querySelector('[data-testid^="quiz-card-"]');
+    expect(quizCard).toBeTruthy();
+    expect(quizCard?.textContent).toContain('Ai dậy trễ hơn vào cuối tuần?');
+
+    // Pick option for Q1 -> Q2 -> Q3
+    for (const optionLabel of ['Gia Huy', 'Lẩu Thái', 'Xem phim']) {
+      const optBtn = Array.from(quizCard!.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === optionLabel,
+      );
+      expect(optBtn).toBeTruthy();
+      await act(async () => {
+        optBtn!.click();
+      });
+    }
+
+    expect(quizCard?.textContent).toContain('Gia Huy đã xong 3/3 câu!');
+    expect(quizCard?.textContent).toContain('Đang chờ Thanh Yên trả lời');
+  });
+
+  it('creates a Date Plan with budget & packing checklist and displays countdown pill on Home', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+
+    const datePlanTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Hẹn hò ('),
+    );
+    expect(datePlanTabBtn).toBeTruthy();
+    await act(async () => {
+      datePlanTabBtn!.click();
+    });
+
+    const titleInput = container.querySelector('input[aria-label="Tên buổi hẹn"]') as HTMLInputElement;
+    const budgetInput = container.querySelector('input[aria-label="Dự chi hẹn hò"]') as HTMLInputElement;
+    const placeInput = container.querySelector('input[aria-label="Tên địa điểm hẹn hò"]') as HTMLInputElement;
+    const itemInput = container.querySelector('input[aria-label="Thêm đồ cần mang"]') as HTMLInputElement;
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(titleInput, 'Cà phê ngắm hoàng hôn');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(budgetInput, '500000');
+      budgetInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(placeInput, 'Hồ Con Rùa');
+      placeInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(itemInput, 'Máy ảnh film');
+      itemInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const addItemBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.trim() === 'Thêm đồ',
+    );
+    await act(async () => {
+      addItemBtn!.click();
+    });
+
+    const savePlanBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lưu kế hoạch hẹn hò'),
+    );
+    await act(async () => {
+      savePlanBtn!.click();
+    });
+
+    const planCard = container.querySelector('[data-testid^="date-plan-card-"]');
+    expect(planCard).toBeTruthy();
+    expect(planCard?.textContent).toContain('Cà phê ngắm hoàng hôn');
+    expect(planCard?.textContent).toContain('500.000đ');
+    expect(planCard?.textContent).toContain('Hồ Con Rùa');
+    expect(planCard?.textContent).toContain('Máy ảnh film');
+
+    const closeBtn = container.querySelector('button[aria-label="Đóng cửa sổ"]') as HTMLButtonElement;
+    await act(async () => {
+      closeBtn.click();
+    });
+
+    const countdownPill = container.querySelector('[data-testid="home-date-countdown-pill"]');
+    expect(countdownPill).toBeTruthy();
+    expect(countdownPill?.textContent).toContain('Cà phê ngắm hoàng hôn');
+
+    // Expand upcoming milestones to verify digital clock format (Năm/Tháng/Ngày/Giờ/Phút/Giây)
+    const milestoneToggle = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('ngày yêu') && b.textContent?.includes('+'),
+    );
+    expect(milestoneToggle).toBeTruthy();
+    await act(async () => {
+      milestoneToggle!.click();
+    });
+    const clockGrid = container.querySelector('[data-testid="milestone-digital-clock-grid"]');
+    expect(clockGrid).toBeTruthy();
+    for (const unit of ['Năm', 'Tháng', 'Ngày', 'Giờ', 'Phút', 'Giây']) {
+      expect(clockGrid?.textContent).toContain(unit);
+    }
+  });
+
+  it('blocks posting Daily Love Note and Chat message when offline and preserves drafts', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const insertNoteMock = vi.mocked(repo.insertDailyNoteDb);
+    const insertChatMock = vi.mocked(repo.insertChatMessageDb);
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // Simulate losing Internet connection
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    expect(container.textContent).toContain('Offline');
+
+    // Attempt to post a Daily Love Note while offline
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+
+    const noteTextarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(noteTextarea, 'Lời nhắn khi mất mạng');
+      noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const sendNoteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi lời nhắn'),
+    );
+    await act(async () => {
+      sendNoteBtn!.click();
+    });
+
+    expect(insertNoteMock).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Không có kết nối Internet');
+    expect(noteTextarea.value).toBe('Lời nhắn khi mất mạng');
+
+    const closeModalBtn = container.querySelector(
+      'button[aria-label="Đóng cửa sổ"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      closeModalBtn.click();
+    });
+    expect(container.textContent).not.toContain('Lời nhắn khi mất mạng');
+
+    // Attempt to send a Chat message while offline
+    const chatBtn = container.querySelector(
+      'button[aria-label="Mở trò chuyện riêng"]',
+    ) as HTMLButtonElement;
+    expect(chatBtn).toBeTruthy();
+    await act(async () => {
+      chatBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const chatInput = container.querySelector(
+      'input[placeholder*="Nhắn gì đó cho người thương"]',
+    ) as HTMLInputElement;
+    expect(chatInput).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(chatInput, 'Tin nhắn offline không được gửi');
+      chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const sendChatBtn = container.querySelector(
+      'button[aria-label="Gửi tin nhắn"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      sendChatBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(insertChatMock).not.toHaveBeenCalled();
+    expect(chatInput.value).toBe('Tin nhắn offline không được gửi');
+  });
+
+  it('rolls back optimistic Daily Love Note if Supabase mutation rejects mid-flight', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const insertNoteMock = vi.mocked(repo.insertDailyNoteDb);
+    insertNoteMock.mockRejectedValueOnce(new Error('Failed to fetch'));
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+
+    const noteTextarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(noteTextarea, 'Lời nhắn bị rớt mạng giữa chừng');
+      noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const sendNoteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi lời nhắn'),
+    );
+    await act(async () => {
+      sendNoteBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    expect(insertNoteMock).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('Không đồng bộ được lên Supabase');
+    expect(container.textContent).toContain('Offline');
+    expect(container.textContent).not.toContain('Lời nhắn bị rớt mạng giữa chừng');
   });
 });

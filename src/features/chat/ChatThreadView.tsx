@@ -479,11 +479,20 @@ export function ChatThreadView({
 
     setIsSending(true);
     try {
-      await sendChatMessage({
+      const sent = await sendChatMessage({
         content: draftText,
         replyToId: draftReply?.id,
         imageFile: imageToSend ?? undefined,
       });
+      if (!sent) {
+        if (!imageToSend) {
+          setTextInput((current) => current || draftText);
+          if (draftReply) {
+            setReplyTo((current) => current ?? draftReply);
+          }
+        }
+        return;
+      }
       if (imageToSend) {
         setTextInput('');
         setReplyTo(null);

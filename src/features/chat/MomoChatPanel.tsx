@@ -100,7 +100,7 @@ export function MomoChatPanel({ onClose }: MomoChatPanelProps) {
     const resolvedNote = noteInput.trim() || meta.defaultNote;
     setSubmitting(true);
     try {
-      await sendChatCard({
+      const sent = await sendChatCard({
         kind: 'momo',
         title: `${meta.label} · ${formatVnd(finalAmount)}`,
         subtitle: resolvedNote,
@@ -113,7 +113,9 @@ export function MomoChatPanel({ onClose }: MomoChatPanelProps) {
           status: 'pending',
         },
       });
-      onClose();
+      if (sent) {
+        onClose();
+      }
     } finally {
       setSubmitting(false);
     }

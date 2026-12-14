@@ -6,7 +6,19 @@ import {
 } from '../types/app';
 
 export type RpsChoice = 'rock' | 'paper' | 'scissors';
-export type MiniGameKind = 'rps' | 'coin' | 'dice';
+export type MiniGameKind = 'rps' | 'coin' | 'dice' | 'quiz';
+
+export interface CoupleQuizQuestion {
+  question: string;
+  options: string[];
+}
+
+export interface CoupleQuizData {
+  topic?: string;
+  aiGenerated?: boolean;
+  questions: CoupleQuizQuestion[];
+  answers?: Partial<Record<PersonaId, number[]>>;
+}
 
 export interface MiniGameCardData {
   game: MiniGameKind;
@@ -14,6 +26,7 @@ export interface MiniGameCardData {
   choices?: Partial<Record<PersonaId, RpsChoice>>;
   coinResult?: 'heads' | 'tails';
   diceRoll?: number;
+  quiz?: CoupleQuizData;
   playedBy?: PersonaId;
 }
 

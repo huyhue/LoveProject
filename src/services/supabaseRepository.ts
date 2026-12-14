@@ -10,6 +10,8 @@ import {
   DailyDeepTalkEntry,
   DailyLoveNote,
   DailyRecord,
+  DatePlanItem,
+  DeepTalkReminderConfig,
   LoveAppState,
   LoveJarCategory,
   LoveJarSlip,
@@ -1927,15 +1929,16 @@ export async function askGeminiChatDb(
   };
 }
 
-export async function saveDeepTalkEntryDb(
+async function mutateSpaceJsonColumnDb<T>(
   spaceId: string,
   passcodeHash: string,
-  entry: DailyDeepTalkEntry,
+  column: 'theme_config' | 'music_config',
+  updater: (current: T) => T,
 ): Promise<void> {
   const client = getSupabaseClient(passcodeHash);
   const { data: row, error: fetchErr } = await client
     .from('couple_spaces')
-    .select('theme_config')
+    .select(column)
     .eq('id', spaceId)
     .single();
 
@@ -1943,18 +1946,117 @@ export async function saveDeepTalkEntryDb(
     throw new Error(fetchErr.message);
   }
 
-  const currentTheme = (row?.theme_config ?? {}) as ThemeConfig;
-  const currentMap = currentTheme.deepTalkByDate ?? {};
-  const merged = mergeDeepTalkEntry(currentMap[entry.date], entry);
-  const nextMap = pruneDeepTalkByDate({
-    ...currentMap,
-    [entry.date]: merged,
-  });
-
+  const current = ((row as Record<string, unknown> | null)?.[column] ?? {}) as T;
+  const next = updater(current);
   await updateCoupleSpaceDb(spaceId, passcodeHash, {
-    theme_config: {
-      ...currentTheme,
-      deepTalkByDate: nextMap,
-    },
+    [column]: next,
   });
+}
+
+export async function updateThemeFieldsDb(
+  spaceId: string,
+  passcodeHash: string,
+  patch: Partial<ThemeConfig>,
+): Promise<void> {
+  await mutateSpaceJsonColumnDb<ThemeConfig>(spaceId, passcodeHash, 'theme_config', (cur) => ({
+    ...cur,
+    ...patch,
+    ...(patch.paymentProfiles
+      ? {
+          paymentProfiles: {
+            ...(cur.paymentProfiles ?? {}),
+            ...patch.paymentProfiles,
+          },
+        }
+      : {}),
+    ...(patch.chatCustomization
+      ? {
+          chatCustomization: {
+            ...(cur.chatCustomization ?? {}),
+            ...patch.chatCustomization,
+            nicknames: {
+              ...(cur.chatCustomization?.nicknames ?? {}),
+              ...(patch.chatCustomization.nicknames ?? {}),
+            },
+          },
+        }
+      : {}),
+  }));
+}
+
+export async function updateMusicFieldsDb(
+  spaceId: string,
+  passcodeHash: string,
+  patch: Partial<MusicConfig>,
+): Promise<void> {
+  await mutateSpaceJsonColumnDb<MusicConfig>(spaceId, passcodeHash, 'music_config', (cur) => ({
+    ...cur,
+    ...patch,
+  }));
+}
+
+export async function saveDeepTalkEntryDb(
+  spaceId: string,
+  passcodeHash: string,
+  entry: DailyDeepTalkEntry,
+): Promise<void> {
+  await mutateSpaceJsonColumnDb<ThemeConfig>(
+    spaceId,
+    passcodeHash,
+    'theme_config',
+    (currentTheme) => {
+      const currentMap = currentTheme.deepTalkByDate ?? {};
+      const merged = mergeDeepTalkEntry(currentMap[entry.date], entry);
+      return {
+        ...currentTheme,
+        deepTalkByDate: pruneDeepTalkByDate({
+          ...currentMap,
+          [entry.date]: merged,
+        }),
+      };
+    },
+  );
+}
+
+export async function saveDeepTalkReminderConfigDb(
+  spaceId: string,
+  passcodeHash: string,
+  patch: Partial<DeepTalkReminderConfig>,
+): Promise<void> {
+  await mutateSpaceJsonColumnDb<ThemeConfig>(
+    spaceId,
+    passcodeHash,
+    'theme_config',
+    (currentTheme) => {
+      const prev = currentTheme.deepTalkReminder ?? {
+        enabled: false,
+        time: '20:30',
+        onlyIfUnanswered: true,
+        timezoneOffsetMinutes: 420,
+      };
+      return {
+        ...currentTheme,
+        deepTalkReminder: {
+          ...prev,
+          ...patch,
+        },
+      };
+    },
+  );
+}
+
+export async function saveDatePlansDb(
+  spaceId: string,
+  passcodeHash: string,
+  datePlans: DatePlanItem[],
+): Promise<void> {
+  await mutateSpaceJsonColumnDb<ThemeConfig>(
+    spaceId,
+    passcodeHash,
+    'theme_config',
+    (currentTheme) => ({
+      ...currentTheme,
+      datePlans,
+    }),
+  );
 }

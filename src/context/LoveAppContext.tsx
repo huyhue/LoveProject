@@ -14,8 +14,21 @@ import {
   toggleChatReaction,
   uploadChatImageToCloudinary,
 } from '../services/chatService';
-import { RpsChoice } from '../services/chatGameService';
+import { MiniGameCardData, RpsChoice } from '../services/chatGameService';
+import {
+  buildCoupleQuizGeminiPrompt,
+  buildFallbackCoupleQuizQuestions,
+  CoupleQuizTopic,
+  getCoupleQuizTopicLabel,
+  parseCoupleQuizGeminiResponse,
+} from '../services/coupleQuizService';
+import {
+  createDatePlanChecklist,
+  findNextUpcomingDatePlan,
+  pruneAndSortDatePlans,
+} from '../services/datePlannerService';
 import { formatVnd, MomoTransferStatus } from '../services/momoService';
+import { buildGoogleMapsDirectionsUrl } from '../services/mapService';
 import {
   buildMonthlyRecapFallbackSummary,
   buildMonthlyRecapGeminiPrompt,
@@ -35,17 +48,20 @@ import {
   getCurrentTimeHHmm,
   isReminderDueAt,
   resolveInitialTargetDate,
+  showBrowserNotification,
   showLocalReminderNotification,
 } from '../services/reminderService';
 import {
   buildDeepTalkGeminiPrompt,
+  buildDeepTalkReminderPushPayload,
   cleanDeepTalkQuestionOutput,
+  isDeepTalkReminderDueAt,
   mergeDeepTalkEntry,
+  normalizeDeepTalkReminderConfig,
   pruneDeepTalkByDate,
   resolveTodayDeepTalkEntry,
 } from '../services/deepTalkService';
 import { ensureTodayRecord } from '../services/rolloverService';
-import { createSeedState } from '../services/seedData';
 import { parseShortVideoUrl } from '../services/shortFeedService';
 import { getStorageUsage, loadAppState, saveAppState, StorageUsageInfo } from '../services/storageService';
 import { isSupabaseConfigured } from '../services/supabaseClient';
@@ -66,7 +82,6 @@ import {
   deleteWheelOptionDb,
   fetchChatMessagesDb,
   fetchLoveSpaceFromSupabase,
-  importBackupToSupabaseDb,
   insertAdHocChecklistItemDb,
   insertAlbumMediaDb,
   insertChatMessageDb,
@@ -80,6 +95,8 @@ import {
   markChatMessagesReadDb,
   resolveTikTokUrlDb,
   saveDeepTalkEntryDb,
+  saveDeepTalkReminderConfigDb,
+  saveDatePlansDb,
   ShortFeedChannelController,
   subscribeAndBroadcastShortFeed,
   subscribeAndBroadcastWatchParty,
@@ -93,7 +110,9 @@ import {
   updateChecklistCompletedByDb,
   updateCoupleSpaceDb,
   updateMemoryDb,
+  updateMusicFieldsDb,
   updateReminderDb,
+  updateThemeFieldsDb,
   updateWheelOptionDb,
   WatchPartyChannelController,
 } from '../services/supabaseRepository';
@@ -107,6 +126,8 @@ import {
   CouplePaymentProfile,
   CustomMilestone,
   DailyDeepTalkEntry,
+  DatePlanItem,
+  DeepTalkReminderConfig,
   LoveAppState,
   LoveJarCategory,
   LoveReminder,
@@ -133,6 +154,12 @@ export interface ToastMessage {
 
 export type SyncStatus = 'syncing' | 'synced' | 'offline';
 
+const OFFLINE_WRITE_BLOCK_MSG =
+  'Không có kết nối Internet — không thể đăng hoặc thay đổi dữ liệu khi đang ngoại tuyến.';
+
+const isBrowserOnline = (): boolean =>
+  typeof navigator === 'undefined' || navigator.onLine !== false;
+
 interface LoveAppContextValue {
   state: LoveAppState;
   spaceId: string | null;
@@ -150,11 +177,11 @@ interface LoveAppContextValue {
   getPartnerName: (id: PersonaId) => string;
 
   // Daily Care
-  addDailyNote: (content: string, mood: MoodTag, pinned: boolean) => void;
+  addDailyNote: (content: string, mood: MoodTag, pinned: boolean) => boolean;
   pinDailyNote: (dateKey: string, noteId: string) => void;
   deleteDailyNote: (dateKey: string, noteId: string) => void;
   toggleChecklistItem: (dateKey: string, itemId: string) => void;
-  addAdHocTask: (label: string) => void;
+  addAdHocTask: (label: string) => boolean;
   deleteAdHocTask: (dateKey: string, itemId: string) => void;
   updateCareTemplates: (templates: CareTemplateItem[]) => void;
 
@@ -169,7 +196,7 @@ interface LoveAppContextValue {
     placeName?: string;
     lat?: number;
     lng?: number;
-  }) => void;
+  }) => boolean;
   updateMemory: (
     id: string,
     patch: {
@@ -184,7 +211,7 @@ interface LoveAppContextValue {
   ) => void;
   toggleMemoryHeart: (id: string) => void;
   deleteMemory: (id: string) => void;
-  addLoveJarSlip: (category: LoveJarCategory, content: string) => void;
+  addLoveJarSlip: (category: LoveJarCategory, content: string) => boolean;
   deleteLoveJarSlip: (id: string) => void;
 
   // Scheduled Reminders
@@ -193,7 +220,7 @@ interface LoveAppContextValue {
     time: string;
     repeatDaily: boolean;
     targetDate?: string;
-  }) => void;
+  }) => boolean;
   toggleReminderEnabled: (id: string) => void;
   toggleReminderRepeat: (id: string) => void;
   updateReminderDate: (id: string, targetDate: string) => void;
@@ -269,23 +296,46 @@ interface LoveAppContextValue {
   partnerChatMood: CoupleMoodId | null;
   isAskingGemini: boolean;
   isGeneratingRecap: boolean;
+  isGeneratingQuiz: boolean;
   todayDeepTalk: DailyDeepTalkEntry;
+  deepTalkReminder: DeepTalkReminderConfig;
   isRefreshingDeepTalk: boolean;
+  datePlans: DatePlanItem[];
+  nextDatePlan: DatePlanItem | null;
   nudgePulseAt: number;
   setMyChatMood: (mood: CoupleMoodId | null) => void;
   sendChatMessage: (payload: {
     content: string;
     replyToId?: string;
     imageFile?: File;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   askGeminiInChat: (prompt: string, replyToId?: string) => Promise<void>;
-  sendMonthlyRecapToChat: (monthKey?: string) => Promise<void>;
+  sendMonthlyRecapToChat: (monthKey?: string) => Promise<boolean>;
   refreshDailyDeepTalkQuestion: (forceNew?: boolean) => Promise<void>;
-  submitDeepTalkAnswer: (text: string) => Promise<void>;
+  submitDeepTalkAnswer: (text: string) => Promise<boolean>;
+  updateDeepTalkReminder: (patch: Partial<DeepTalkReminderConfig>) => void;
   shareDeepTalkToChat: () => Promise<void>;
-  sendChatCard: (card: ChatCardPayload) => Promise<void>;
+  addDatePlan: (payload: {
+    title: string;
+    date: string;
+    time: string;
+    placeName?: string;
+    lat?: number;
+    lng?: number;
+    budgetVnd?: number;
+    note?: string;
+    checklistLabels: string[];
+  }) => boolean;
+  toggleDatePlanChecklist: (planId: string, itemId: string) => void;
+  addDatePlanChecklistItem: (planId: string, label: string) => void;
+  toggleDatePlanStatus: (planId: string) => void;
+  deleteDatePlan: (planId: string) => void;
+  shareDatePlanToChat: (plan: DatePlanItem) => Promise<void>;
+  sendChatCard: (card: ChatCardPayload) => Promise<boolean>;
   updateMomoCardStatus: (messageId: string, status: MomoTransferStatus) => void;
   submitRpsChoice: (messageId: string, choice: RpsChoice) => void;
+  launchCoupleQuizCard: (params: { topic: CoupleQuizTopic; stake?: string }) => Promise<boolean>;
+  submitQuizAnswers: (messageId: string, picks: number[]) => void;
   sendChatNudge: (text?: string) => void;
   toggleMessageReaction: (messageId: string, emoji: string) => void;
   deleteChatMessage: (messageId: string) => void;
@@ -308,13 +358,11 @@ interface LoveAppContextValue {
     >,
   ) => void;
 
-  // Settings & Backup
+  // Settings
   updateProfile: (patch: { partnerAName: string; partnerBName: string; startDate: string }) => void;
   addCustomMilestone: (milestone: Omit<CustomMilestone, 'id'>) => void;
   deleteCustomMilestone: (id: string) => void;
   changePasscode: (newPasscode: string) => Promise<void>;
-  importBackupState: (nextState: LoveAppState) => void;
-  resetToDemoState: () => void;
 }
 
 const LoveAppContext = createContext<LoveAppContextValue | null>(null);
@@ -328,7 +376,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const { now, todayKey } = useTimeOfDay();
   const [state, setState] = useState<LoveAppState>(() => loadAppState(new Date()));
   const [spaceId, setSpaceId] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
+  const [syncStatus, setSyncStatusState] = useState<SyncStatus>(() =>
+    isBrowserOnline() ? 'syncing' : 'offline',
+  );
+  const syncStatusRef = useRef<SyncStatus>(syncStatus);
+  const spaceIdRef = useRef<string | null>(spaceId);
+  spaceIdRef.current = spaceId;
+  const lastRollbackSnapshotRef = useRef<LoveAppState | null>(null);
+  const setSyncStatus = useCallback((next: SyncStatus) => {
+    syncStatusRef.current = next;
+    setSyncStatusState(next);
+  }, []);
   const [previewTheme, setPreviewTheme] = useState<ThemeConfig | null>(null);
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
   const [activeSubTab, setActiveSubTab] = useState<string | null>(null);
@@ -367,6 +425,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const [nudgePulseAt, setNudgePulseAt] = useState(0);
   const [isAskingGemini, setIsAskingGemini] = useState(false);
   const [isGeneratingRecap, setIsGeneratingRecap] = useState(false);
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [isRefreshingDeepTalk, setIsRefreshingDeepTalk] = useState(false);
   const attemptedAutoDeepTalkDatesRef = useRef<Set<string>>(new Set());
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -396,60 +455,84 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const refreshFromSupabase = useCallback(async (currentDayKey: string) => {
-    if (!isSupabaseConfigured()) {
-      setSyncStatus('offline');
-      return;
-    }
-    try {
-      const { spaceId: remoteSpaceId, appState } = await fetchLoveSpaceFromSupabase(currentDayKey);
-      const currentHash = passcodeHashRef.current;
-      const remoteChatMessages = currentHash
-        ? await fetchChatMessagesDb(remoteSpaceId, currentHash)
-        : null;
-
-      if (stateRef.current.music.activeTrackId !== appState.music.activeTrackId) {
-        remoteUpdatedTrackIdRef.current = appState.music.activeTrackId;
+  const refreshFromSupabase = useCallback(
+    async (currentDayKey: string) => {
+      if (!isSupabaseConfigured() || !isBrowserOnline()) {
+        setSyncStatus('offline');
+        return;
       }
-      const localWp = stateRef.current.music.watchParty;
-      const remoteWp = appState.music.watchParty;
-      const resolvedWatchParty =
-        localWp && (!remoteWp || localWp.updatedAtMs > remoteWp.updatedAtMs) ? localWp : remoteWp;
-      const localShortSync = stateRef.current.music.shortFeedSync;
-      const remoteShortSync = appState.music.shortFeedSync;
-      const preferLocalShort =
-        localShortSync && (!remoteShortSync || localShortSync.updatedAtMs > remoteShortSync.updatedAtMs);
-      const mergedAppState: LoveAppState = {
-        ...appState,
-        chatMessages: remoteChatMessages ?? stateRef.current.chatMessages ?? [],
-        music: {
-          ...appState.music,
-          watchParty: resolvedWatchParty,
-          shortClips: preferLocalShort
-            ? (stateRef.current.music.shortClips ?? appState.music.shortClips)
-            : (appState.music.shortClips ?? stateRef.current.music.shortClips),
-          shortFeedSync: preferLocalShort ? localShortSync : remoteShortSync,
-        },
-      };
-      setSpaceId(remoteSpaceId);
-      setState(mergedAppState);
-      saveAppState(mergedAppState);
-      setSyncStatus('synced');
-    } catch {
-      setSyncStatus('offline');
-    }
-  }, []);
+      setSyncStatus('syncing');
+      try {
+        const { spaceId: remoteSpaceId, appState } = await fetchLoveSpaceFromSupabase(currentDayKey);
+        const currentHash = passcodeHashRef.current;
+        const remoteChatMessages = currentHash
+          ? await fetchChatMessagesDb(remoteSpaceId, currentHash)
+          : null;
 
-  // Initial load from Supabase & Realtime subscription
+        if (stateRef.current.music.activeTrackId !== appState.music.activeTrackId) {
+          remoteUpdatedTrackIdRef.current = appState.music.activeTrackId;
+        }
+        const localWp = stateRef.current.music.watchParty;
+        const remoteWp = appState.music.watchParty;
+        const resolvedWatchParty =
+          localWp && (!remoteWp || localWp.updatedAtMs > remoteWp.updatedAtMs) ? localWp : remoteWp;
+        const localShortSync = stateRef.current.music.shortFeedSync;
+        const remoteShortSync = appState.music.shortFeedSync;
+        const preferLocalShort =
+          localShortSync && (!remoteShortSync || localShortSync.updatedAtMs > remoteShortSync.updatedAtMs);
+        const mergedAppState: LoveAppState = {
+          ...appState,
+          chatMessages: remoteChatMessages ?? stateRef.current.chatMessages ?? [],
+          music: {
+            ...appState.music,
+            watchParty: resolvedWatchParty,
+            shortClips: preferLocalShort
+              ? (stateRef.current.music.shortClips ?? appState.music.shortClips)
+              : (appState.music.shortClips ?? stateRef.current.music.shortClips),
+            shortFeedSync: preferLocalShort ? localShortSync : remoteShortSync,
+          },
+        };
+        spaceIdRef.current = remoteSpaceId;
+        stateRef.current = mergedAppState;
+        setSpaceId(remoteSpaceId);
+        setState(mergedAppState);
+        saveAppState(mergedAppState);
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('offline');
+      }
+    },
+    [setSyncStatus],
+  );
+
+  // Initial load from Supabase, browser online/offline tracking & periodic reconnect
   useEffect(() => {
-    let active = true;
-    refreshFromSupabase(todayKey);
+    void refreshFromSupabase(todayKey);
 
-    return () => {
-      active = false;
-      void active;
+    const handleOffline = () => {
+      setSyncStatus('offline');
     };
-  }, [refreshFromSupabase, todayKey]);
+    const handleOnline = () => {
+      void refreshFromSupabase(todayKey);
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [refreshFromSupabase, setSyncStatus, todayKey]);
+
+  useEffect(() => {
+    if (syncStatus !== 'offline') return;
+    const timer = window.setInterval(() => {
+      if (isBrowserOnline()) {
+        void refreshFromSupabase(todayKey);
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [refreshFromSupabase, syncStatus, todayKey]);
 
   useEffect(() => {
     if (!spaceId) return;
@@ -530,20 +613,44 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     }
   }, [isUnlocked]);
 
-  const persistLocalUpdate = useCallback(
-    (updater: (prev: LoveAppState) => LoveAppState, successMessage?: string): LoveAppState | null => {
-      let updated: LoveAppState | null = null;
-      let saveFailed = false;
-
-      setState((prev) => {
-        const next = updater(prev);
-        updated = next;
-        const result = saveAppState(next);
-        if (!result.ok && result.error === 'QUOTA_EXCEEDED') {
-          saveFailed = true;
+  const ensureOnlineForWrite = useCallback(
+    (options?: { silent?: boolean }): boolean => {
+      if (!isSupabaseConfigured() || !isBrowserOnline() || syncStatusRef.current === 'offline') {
+        setSyncStatus('offline');
+        if (!options?.silent) {
+          showToast(OFFLINE_WRITE_BLOCK_MSG, 'error');
         }
-        return next;
-      });
+        return false;
+      }
+      if (!spaceIdRef.current) {
+        if (!options?.silent) {
+          showToast('Đang đồng bộ dữ liệu với máy chủ, vui lòng thử lại sau giây lát.', 'info');
+        }
+        return false;
+      }
+      return true;
+    },
+    [setSyncStatus, showToast],
+  );
+
+  const persistLocalUpdate = useCallback(
+    (
+      updater: (prev: LoveAppState) => LoveAppState,
+      successMessage?: string,
+      options?: { localOnly?: boolean },
+    ): LoveAppState | null => {
+      if (!options?.localOnly && !ensureOnlineForWrite()) {
+        return null;
+      }
+
+      const previousSnapshot = stateRef.current;
+      const next = updater(previousSnapshot);
+      lastRollbackSnapshotRef.current = options?.localOnly ? null : previousSnapshot;
+      stateRef.current = next;
+      setState(next);
+
+      const result = saveAppState(next);
+      const saveFailed = !result.ok && result.error === 'QUOTA_EXCEEDED';
 
       if (saveFailed) {
         showToast(
@@ -553,26 +660,47 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       } else if (successMessage) {
         showToast(successMessage, 'success');
       }
-      return updated;
+      return next;
     },
-    [showToast],
+    [ensureOnlineForWrite, showToast],
   );
 
   const runRemoteMutation = useCallback(
-    (task: (sid: string, hash: string) => Promise<void>) => {
-      if (!spaceId || !passcodeHash) return;
+    (task: (sid: string, hash: string) => Promise<void>, explicitRollback?: LoveAppState | null) => {
+      const rollbackSnapshot =
+        explicitRollback !== undefined ? explicitRollback : lastRollbackSnapshotRef.current;
+      lastRollbackSnapshotRef.current = null;
+
+      const restoreSnapshot = () => {
+        if (!rollbackSnapshot) return;
+        stateRef.current = rollbackSnapshot;
+        setState(rollbackSnapshot);
+        saveAppState(rollbackSnapshot);
+      };
+
+      const sid = spaceIdRef.current;
+      if (!isBrowserOnline() || syncStatusRef.current === 'offline' || !sid || !passcodeHash) {
+        restoreSnapshot();
+        if (!isBrowserOnline() || syncStatusRef.current === 'offline') {
+          setSyncStatus('offline');
+          showToast(OFFLINE_WRITE_BLOCK_MSG, 'error');
+        }
+        return;
+      }
+
       setSyncStatus('syncing');
-      task(spaceId, passcodeHash)
+      task(sid, passcodeHash)
         .then(() => setSyncStatus('synced'))
         .catch((err) => {
+          restoreSnapshot();
           setSyncStatus('offline');
           showToast(
-            `Không đồng bộ được lên Supabase: ${err instanceof Error ? err.message : 'Lỗi kết nối'}`,
+            `Không đồng bộ được lên Supabase — thay đổi chưa được lưu: ${err instanceof Error ? err.message : 'Lỗi kết nối'}`,
             'error',
           );
         });
     },
-    [spaceId, passcodeHash, showToast],
+    [passcodeHash, setSyncStatus, showToast],
   );
 
   const getPartnerName = useCallback(
@@ -582,7 +710,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   const pushToPartner = useCallback(
     (payload: { title: string; body: string; url?: string; tag?: string }) => {
-      if (!spaceId || !passcodeHash) return;
+      if (!isBrowserOnline() || syncStatusRef.current === 'offline' || !spaceId || !passcodeHash) return;
       notifyPartnerDevices({
         spaceId,
         passcodeHash,
@@ -597,9 +725,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   // Daily Care Actions
   const addDailyNote = useCallback(
-    (content: string, mood: MoodTag, pinned: boolean) => {
+    (content: string, mood: MoodTag, pinned: boolean): boolean => {
       const trimmed = content.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
 
       const newNote = {
         id: `note-${Date.now()}`,
@@ -610,7 +738,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate((prev) => {
+      const persisted = persistLocalUpdate((prev) => {
         const ensured = ensureTodayRecord(prev, new Date()).state;
         const record = ensured.dailyLogs[todayKey];
         const existingNotes = pinned
@@ -627,6 +755,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           },
         };
       }, 'Đã gửi lời nhắn yêu thương!');
+      if (!persisted) return false;
 
       runRemoteMutation((sid, hash) => insertDailyNoteDb(sid, hash, todayKey, newNote, pinned));
       pushToPartner({
@@ -634,6 +763,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         body: buildPushSnippet(trimmed),
         tag: 'daily-note',
       });
+      return true;
     },
     [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation, todayKey],
   );
@@ -697,22 +827,26 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         ? target.completedBy.filter((p) => p !== activePersona)
         : [...target.completedBy, activePersona];
 
-      persistLocalUpdate((prev) => {
-        const record = prev.dailyLogs[dateKey];
-        if (!record) return prev;
-        return {
-          ...prev,
-          dailyLogs: {
-            ...prev.dailyLogs,
-            [dateKey]: {
-              ...record,
-              checklist: record.checklist.map((item) =>
-                item.id === itemId ? { ...item, completedBy: nextCompletedBy } : item,
-              ),
+      if (
+        !persistLocalUpdate((prev) => {
+          const record = prev.dailyLogs[dateKey];
+          if (!record) return prev;
+          return {
+            ...prev,
+            dailyLogs: {
+              ...prev.dailyLogs,
+              [dateKey]: {
+                ...record,
+                checklist: record.checklist.map((item) =>
+                  item.id === itemId ? { ...item, completedBy: nextCompletedBy } : item,
+                ),
+              },
             },
-          },
-        };
-      });
+          };
+        })
+      ) {
+        return;
+      }
 
       runRemoteMutation((sid, hash) =>
         updateChecklistCompletedByDb(sid, hash, itemId, nextCompletedBy),
@@ -729,9 +863,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const addAdHocTask = useCallback(
-    (label: string) => {
+    (label: string): boolean => {
       const trimmed = label.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
       const item = {
         id: `adhoc-${Date.now()}`,
         label: trimmed,
@@ -740,7 +874,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdBy: activePersona,
       };
 
-      persistLocalUpdate((prev) => {
+      const persisted = persistLocalUpdate((prev) => {
         const ensured = ensureTodayRecord(prev, new Date()).state;
         const record = ensured.dailyLogs[todayKey];
         return {
@@ -754,8 +888,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           },
         };
       }, 'Đã thêm nhắc nhở cho hôm nay.');
+      if (!persisted) return false;
 
       runRemoteMutation((sid, hash) => insertAdHocChecklistItemDb(sid, hash, todayKey, item));
+      return true;
     },
     [activePersona, persistLocalUpdate, runRemoteMutation, todayKey],
   );
@@ -840,7 +976,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       placeName?: string;
       lat?: number;
       lng?: number;
-    }) => {
+    }): boolean => {
       const memory = {
         id: `mem-${Date.now()}`,
         title: payload.title.trim(),
@@ -856,7 +992,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate(
+      const persisted = persistLocalUpdate(
         (prev) => ({
           ...prev,
           memories: [memory, ...prev.memories],
@@ -865,6 +1001,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           ? 'Đã lưu khoảnh khắc & ghim lên bản đồ!'
           : 'Đã lưu khoảnh khắc mới!',
       );
+      if (!persisted) return false;
 
       runRemoteMutation((sid, hash) => insertMemoryDb(sid, hash, memory));
       pushToPartner(
@@ -875,6 +1012,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           Boolean(memory.imageBase64),
         ),
       );
+      return true;
     },
     [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
@@ -905,10 +1043,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         ? currentLiked.filter((p) => p !== activePersona)
         : [...currentLiked, activePersona];
 
-      persistLocalUpdate((prev) => ({
-        ...prev,
-        memories: prev.memories.map((m) => (m.id === id ? { ...m, likedBy: nextLiked } : m)),
-      }));
+      if (
+        !persistLocalUpdate((prev) => ({
+          ...prev,
+          memories: prev.memories.map((m) => (m.id === id ? { ...m, likedBy: nextLiked } : m)),
+        }))
+      ) {
+        return;
+      }
 
       runRemoteMutation((sid, hash) => toggleMemoryHeartDb(sid, hash, id, nextLiked));
 
@@ -971,9 +1113,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const addLoveJarSlip = useCallback(
-    (category: LoveJarCategory, content: string) => {
+    (category: LoveJarCategory, content: string): boolean => {
       const trimmed = content.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
       const slip = {
         id: `jar-${Date.now()}`,
         category,
@@ -982,13 +1124,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate(
+      const persisted = persistLocalUpdate(
         (prev) => ({
           ...prev,
           loveJar: [slip, ...prev.loveJar],
         }),
         'Đã thả thêm một mảnh giấy vào Chiếc Lọ!',
       );
+      if (!persisted) return false;
 
       runRemoteMutation((sid, hash) => insertLoveJarSlipDb(sid, hash, slip));
       pushToPartner({
@@ -996,6 +1139,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         body: buildPushSnippet(trimmed),
         tag: 'love-jar',
       });
+      return true;
     },
     [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
@@ -1017,9 +1161,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   // Scheduled Reminders & Exact-Time Notification Scheduler
   const addReminder = useCallback(
-    (payload: { title: string; time: string; repeatDaily: boolean; targetDate?: string }) => {
+    (payload: { title: string; time: string; repeatDaily: boolean; targetDate?: string }): boolean => {
       const trimmed = payload.title.trim();
-      if (!trimmed || !payload.time) return;
+      if (!trimmed || !payload.time) return false;
 
       const current = new Date();
       const reminder: LoveReminder = {
@@ -1034,7 +1178,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: current.toISOString(),
       };
 
-      persistLocalUpdate(
+      const persisted = persistLocalUpdate(
         (prev) => ({
           ...prev,
           reminders: [...(prev.reminders ?? []), reminder].sort((a, b) =>
@@ -1045,6 +1189,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           ? `Đã đặt nhắc nhở hằng ngày lúc ${reminder.time}!`
           : `Đã đặt nhắc nhở ngày ${formatDisplayDate(reminder.targetDate)} lúc ${reminder.time}!`,
       );
+      if (!persisted) return false;
 
       runRemoteMutation((sid, hash) => insertReminderDb(sid, hash, reminder));
       pushToPartner({
@@ -1056,6 +1201,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         ),
         tag: 'reminder-created',
       });
+      return true;
     },
     [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
@@ -1220,24 +1366,28 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
       const dueMap = new Map(dueList.map((d) => [d.id, d]));
 
-      persistLocalUpdate((prev) => ({
-        ...prev,
-        reminders: (prev.reminders ?? []).map((rem) =>
-          dueMap.has(rem.id)
-            ? {
-                ...rem,
-                lastTriggeredDate: dateKey,
-                enabled: rem.repeatDaily ? rem.enabled : false,
-              }
-            : rem,
-        ),
-      }));
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          reminders: (prev.reminders ?? []).map((rem) =>
+            dueMap.has(rem.id)
+              ? {
+                  ...rem,
+                  lastTriggeredDate: dateKey,
+                  enabled: rem.repeatDaily ? rem.enabled : false,
+                }
+              : rem,
+          ),
+        }),
+        undefined,
+        { localOnly: true },
+      );
 
       for (const rem of dueList) {
         showToast(`Đến giờ (${rem.time}): ${rem.title}`, 'info');
         void showLocalReminderNotification(rem, dateKey);
 
-        if (spaceId && passcodeHash) {
+        if (spaceId && passcodeHash && isBrowserOnline() && syncStatusRef.current !== 'offline') {
           runRemoteMutation((sid, hash) =>
             updateReminderDb(sid, hash, rem.id, {
               lastTriggeredDate: dateKey,
@@ -1249,6 +1399,50 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             passcodeHash,
             senderPersona: activePersona,
             ...buildReminderPushPayload(rem, dateKey),
+          }).catch(() => {});
+        }
+      }
+
+      // Scheduled evening Deep Talk push reminder
+      const dtConfig = normalizeDeepTalkReminderConfig(stateRef.current.theme.deepTalkReminder);
+      if (
+        isDeepTalkReminderDueAt({
+          config: dtConfig,
+          deepTalkByDate: stateRef.current.theme.deepTalkByDate,
+          now: current,
+        })
+      ) {
+        const dtEntry = resolveTodayDeepTalkEntry(stateRef.current.theme.deepTalkByDate, dateKey);
+        const pushPayload = buildDeepTalkReminderPushPayload(dtEntry, dateKey, dtConfig.time);
+        const nextCfg: DeepTalkReminderConfig = {
+          ...dtConfig,
+          lastSentDate: dateKey,
+        };
+
+        persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            theme: {
+              ...prev.theme,
+              deepTalkReminder: nextCfg,
+            },
+          }),
+          undefined,
+          { localOnly: true },
+        );
+
+        showToast(`${pushPayload.title} — ${pushPayload.body}`, 'info');
+        void showBrowserNotification(pushPayload);
+
+        if (spaceId && passcodeHash && isBrowserOnline() && syncStatusRef.current !== 'offline') {
+          runRemoteMutation((sid, hash) =>
+            saveDeepTalkReminderConfigDb(sid, hash, { lastSentDate: dateKey }),
+          );
+          notifyPartnerDevices({
+            spaceId,
+            passcodeHash,
+            senderPersona: activePersona,
+            ...pushPayload,
           }).catch(() => {});
         }
       }
@@ -1369,13 +1563,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate(
-        (prev) => ({
-          ...prev,
-          memoryPins: [pin, ...(prev.memoryPins ?? [])],
-        }),
-        'Đã ghim địa điểm mới lên Bản đồ hành trình!',
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            memoryPins: [pin, ...(prev.memoryPins ?? [])],
+          }),
+          'Đã ghim địa điểm mới lên Bản đồ hành trình!',
+        )
+      ) {
+        return;
+      }
       runRemoteMutation((sid, hash) => insertMemoryPinDb(sid, hash, pin));
       pushToPartner({
         title: `${getPartnerName(activePersona)} vừa ghim địa điểm mới`,
@@ -1408,6 +1606,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       caption: string,
       onProgress?: (pct: number) => void,
     ): Promise<AlbumMediaItem[]> => {
+      if (!ensureOnlineForWrite()) {
+        throw new Error(OFFLINE_WRITE_BLOCK_MSG);
+      }
       if (!spaceId || !passcodeHash) {
         const msg = 'Vui lòng mở khóa không gian với mã bí mật và kết nối mạng để tải ảnh/video lên Album.';
         showToast(msg, 'error');
@@ -1432,10 +1633,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         });
         await insertAlbumMediaDb(spaceId, passcodeHash, item);
         uploadedItems.push(item);
-        persistLocalUpdate((prev) => ({
-          ...prev,
-          albumMedia: [item, ...(prev.albumMedia ?? [])],
-        }));
+        persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            albumMedia: [item, ...(prev.albumMedia ?? [])],
+          }),
+          undefined,
+          { localOnly: true },
+        );
       }
 
       const imageCount = uploadedItems.filter((x) => x.mediaType === 'image').length;
@@ -1465,13 +1670,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   const deleteAlbumMedia = useCallback(
     (item: AlbumMediaItem) => {
-      persistLocalUpdate(
-        (prev) => ({
-          ...prev,
-          albumMedia: (prev.albumMedia ?? []).filter((entry) => entry.id !== item.id),
-        }),
-        item.mediaType === 'video' ? 'Đã xoá video khỏi Album.' : 'Đã xoá ảnh khỏi Album.',
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            albumMedia: (prev.albumMedia ?? []).filter((entry) => entry.id !== item.id),
+          }),
+          item.mediaType === 'video' ? 'Đã xoá video khỏi Album.' : 'Đã xoá ảnh khỏi Album.',
+        )
+      ) {
+        return;
+      }
       const storagePaths = item.storagePath
         ? [`${item.mediaType}:${item.storagePath}`]
         : [];
@@ -1492,9 +1701,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const syncMusicToCloudIfUnlocked = useCallback(
-    (nextMusic: LoveAppState['music']) => {
-      if (isUnlocked) {
-        runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { music_config: nextMusic }));
+    (patch: Partial<LoveAppState['music']>) => {
+      if (isUnlocked && isBrowserOnline() && syncStatusRef.current !== 'offline' && spaceIdRef.current) {
+        runRemoteMutation((sid, hash) => updateMusicFieldsDb(sid, hash, patch));
       }
     },
     [isUnlocked, runRemoteMutation],
@@ -1507,8 +1716,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     const next = tracks[(idx + 1) % tracks.length];
     remoteUpdatedTrackIdRef.current = null;
     const nextMusic = { ...stateRef.current.music, activeTrackId: next.id };
-    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-    syncMusicToCloudIfUnlocked(nextMusic);
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), undefined, { localOnly: true });
+    syncMusicToCloudIfUnlocked({ activeTrackId: next.id });
   }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   const prevTrack = useCallback(() => {
@@ -1518,8 +1727,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     const prevIdx = idx <= 0 ? tracks.length - 1 : idx - 1;
     remoteUpdatedTrackIdRef.current = null;
     const nextMusic = { ...stateRef.current.music, activeTrackId: tracks[prevIdx].id };
-    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-    syncMusicToCloudIfUnlocked(nextMusic);
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), undefined, { localOnly: true });
+    syncMusicToCloudIfUnlocked({ activeTrackId: tracks[prevIdx].id });
   }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   const youtubePlayer = useYouTubePlayer({
@@ -1553,8 +1762,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (!target) return;
       remoteUpdatedTrackIdRef.current = null;
       const nextMusic = { ...stateRef.current.music, activeTrackId: trackId };
-      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-      syncMusicToCloudIfUnlocked(nextMusic);
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), undefined, { localOnly: true });
+      syncMusicToCloudIfUnlocked({ activeTrackId: trackId });
       if (autoPlay) {
         youtubePlayer.playTrackNow(target.youtubeId);
       }
@@ -1589,12 +1798,20 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
 
       remoteUpdatedTrackIdRef.current = null;
-      persistLocalUpdate(
-        (prev) => ({ ...prev, music: nextMusic }),
-        saveToList ? 'Đã thêm bài hát vào danh sách yêu thích!' : undefined,
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({ ...prev, music: nextMusic }),
+          saveToList ? 'Đã thêm bài hát vào danh sách yêu thích!' : undefined,
+          saveToList ? undefined : { localOnly: true },
+        )
+      ) {
+        return;
+      }
       if (saveToList) {
-        syncMusicToCloudIfUnlocked(nextMusic);
+        syncMusicToCloudIfUnlocked({
+          activeTrackId: nextMusic.activeTrackId,
+          customTracks: nextMusic.customTracks,
+        });
       }
 
       youtubePlayer.playTrackNow(youtubeId);
@@ -1611,7 +1828,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       const nextMusic = { ...prevMusic, activeTrackId: nextActive, customTracks: remaining };
 
       persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-      syncMusicToCloudIfUnlocked(nextMusic);
+      syncMusicToCloudIfUnlocked({
+        activeTrackId: nextMusic.activeTrackId,
+        customTracks: nextMusic.customTracks,
+      });
     },
     [persistLocalUpdate, syncMusicToCloudIfUnlocked],
   );
@@ -1628,9 +1848,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   }, []);
 
   const toggleLoop = useCallback(() => {
-    const nextMusic = { ...stateRef.current.music, isLooping: !stateRef.current.music.isLooping };
-    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-    syncMusicToCloudIfUnlocked(nextMusic);
+    const nextLoop = !stateRef.current.music.isLooping;
+    const nextMusic = { ...stateRef.current.music, isLooping: nextLoop };
+    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), undefined, { localOnly: true });
+    syncMusicToCloudIfUnlocked({ isLooping: nextLoop });
   }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   // Watch Party Actions
@@ -1665,8 +1886,12 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         watchParty: nextWatchParty,
       };
 
-      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), options?.toastMessage);
-      syncMusicToCloudIfUnlocked(nextMusic);
+      if (
+        !persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), options?.toastMessage)
+      ) {
+        return;
+      }
+      syncMusicToCloudIfUnlocked({ watchParty: nextWatchParty });
 
       watchPartyChannelRef.current?.broadcast(nextWatchParty).catch(() => {
         // Best-effort Realtime broadcast; DB sync backs it up
@@ -1695,13 +1920,18 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       ...stateRef.current.music,
       watchParty: undefined,
     };
-    persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), 'Đã đóng phòng xem phim.');
-    syncMusicToCloudIfUnlocked(nextMusic);
+    if (!persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), 'Đã đóng phòng xem phim.')) {
+      return;
+    }
+    syncMusicToCloudIfUnlocked({ watchParty: undefined });
   }, [persistLocalUpdate, syncMusicToCloudIfUnlocked]);
 
   // Shared TikTok & Shorts Actions
   const addShortClip = useCallback(
     async (payload: { url: string; title?: string }): Promise<SharedShortClip> => {
+      if (!ensureOnlineForWrite()) {
+        throw new Error(OFFLINE_WRITE_BLOCK_MSG);
+      }
       const parsed = parseShortVideoUrl(payload.url);
       if (!parsed) {
         throw new Error(
@@ -1755,11 +1985,15 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         shortFeedSync: nextSync,
       };
 
-      persistLocalUpdate(
-        (prev) => ({ ...prev, music: nextMusic }),
-        'Đã thêm clip mới vào danh sách lướt chung!',
-      );
-      syncMusicToCloudIfUnlocked(nextMusic);
+      if (
+        !persistLocalUpdate(
+          (prev) => ({ ...prev, music: nextMusic }),
+          'Đã thêm clip mới vào danh sách lướt chung!',
+        )
+      ) {
+        throw new Error(OFFLINE_WRITE_BLOCK_MSG);
+      }
+      syncMusicToCloudIfUnlocked({ shortClips: nextClips, shortFeedSync: nextSync });
       shortFeedChannelRef.current
         ?.broadcast({ clips: nextClips, sync: nextSync })
         .catch(() => {});
@@ -1801,8 +2035,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         shortFeedSync: nextSync,
       };
 
-      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-      syncMusicToCloudIfUnlocked(nextMusic);
+      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), undefined, { localOnly: true });
+      syncMusicToCloudIfUnlocked({ shortFeedSync: nextSync });
       shortFeedChannelRef.current?.broadcast({ sync: nextSync }).catch(() => {});
     },
     [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked, youtubePlayer],
@@ -1831,8 +2065,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         shortClips: nextClips,
         shortFeedSync: nextSync,
       };
-      persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }));
-      syncMusicToCloudIfUnlocked(nextMusic);
+      if (!persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }))) {
+        return;
+      }
+      syncMusicToCloudIfUnlocked({ shortClips: nextClips, shortFeedSync: nextSync });
       shortFeedChannelRef.current
         ?.broadcast({ clips: nextClips, sync: nextSync })
         .catch(() => {});
@@ -1858,11 +2094,18 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         shortClips: nextClips,
         shortFeedSync: nextActiveId ? nextSync : undefined,
       };
-      persistLocalUpdate(
-        (prev) => ({ ...prev, music: nextMusic }),
-        'Đã xoá clip khỏi hàng chờ.',
-      );
-      syncMusicToCloudIfUnlocked(nextMusic);
+      if (
+        !persistLocalUpdate(
+          (prev) => ({ ...prev, music: nextMusic }),
+          'Đã xoá clip khỏi hàng chờ.',
+        )
+      ) {
+        return;
+      }
+      syncMusicToCloudIfUnlocked({
+        shortClips: nextClips,
+        shortFeedSync: nextActiveId ? nextSync : undefined,
+      });
       if (nextActiveId) {
         shortFeedChannelRef.current
           ?.broadcast({ clips: nextClips, sync: nextSync })
@@ -2025,7 +2268,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const markAllChatRead = useCallback(() => {
-    if (!isUnlocked) return;
+    if (!isUnlocked || !isBrowserOnline() || syncStatusRef.current === 'offline' || !spaceIdRef.current) {
+      return;
+    }
     const partnerSender: PersonaId = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
     const hasUnread = (stateRef.current.chatMessages ?? []).some(
       (m) => m.sender === partnerSender && !m.readAt,
@@ -2033,12 +2278,16 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     if (!hasUnread) return;
 
     const readAtIso = new Date().toISOString();
-    persistLocalUpdate((prev) => ({
-      ...prev,
-      chatMessages: (prev.chatMessages ?? []).map((m) =>
-        m.sender === partnerSender && !m.readAt ? { ...m, readAt: readAtIso } : m,
-      ),
-    }));
+    persistLocalUpdate(
+      (prev) => ({
+        ...prev,
+        chatMessages: (prev.chatMessages ?? []).map((m) =>
+          m.sender === partnerSender && !m.readAt ? { ...m, readAt: readAtIso } : m,
+        ),
+      }),
+      undefined,
+      { localOnly: true },
+    );
     chatRealtimeRef.current
       ?.sendMessageSync({ type: 'read', partnerSender, readAtIso })
       .catch(() => {});
@@ -2055,6 +2304,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     async (rawPrompt: string, replyToId?: string) => {
       const prompt = rawPrompt.trim();
       if (!prompt) return;
+      if (!ensureOnlineForWrite()) return;
       if (!spaceId || !passcodeHash) {
         showToast('Cần mở khóa mã bí mật và có kết nối mạng để hỏi Gemini AI.', 'error');
         return;
@@ -2128,7 +2378,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const sendMonthlyRecapToChat = useCallback(
-    async (monthKey?: string) => {
+    async (monthKey?: string): Promise<boolean> => {
+      if (!ensureOnlineForWrite()) return false;
       const targetMonth = monthKey || getLocalMonthKey(now);
       const currentState = stateRef.current;
       const stats = computeMonthlyRecap(currentState, targetMonth, now);
@@ -2196,15 +2447,19 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           createdAt: new Date().toISOString(),
         };
 
-        persistLocalUpdate(
-          (prev) => ({
-            ...prev,
-            chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
-          }),
-          aiGenerated
-            ? `Gemini đã viết xong Recap ${stats.monthLabel}!`
-            : `Đã gửi Recap ${stats.monthLabel} vào phòng chat!`,
-        );
+        if (
+          !persistLocalUpdate(
+            (prev) => ({
+              ...prev,
+              chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+            }),
+            aiGenerated
+              ? `Gemini đã viết xong Recap ${stats.monthLabel}!`
+              : `Đã gửi Recap ${stats.monthLabel} vào phòng chat!`,
+          )
+        ) {
+          return false;
+        }
 
         chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
         runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
@@ -2216,6 +2471,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             tag: 'love-chat-recap',
           });
         }
+        return true;
       } finally {
         setIsGeneratingRecap(false);
       }
@@ -2234,9 +2490,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const sendChatMessage = useCallback(
-    async (payload: { content: string; replyToId?: string; imageFile?: File }) => {
+    async (payload: { content: string; replyToId?: string; imageFile?: File }): Promise<boolean> => {
       const trimmed = payload.content.trim();
-      if (!trimmed && !payload.imageFile) return;
+      if (!trimmed && !payload.imageFile) return false;
+      if (!ensureOnlineForWrite()) return false;
 
       let mediaUrl: string | undefined;
       let mediaPublicId: string | undefined;
@@ -2261,10 +2518,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate((prev) => ({
-        ...prev,
-        chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
-      }));
+      if (
+        !persistLocalUpdate((prev) => ({
+          ...prev,
+          chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+        }))
+      ) {
+        return false;
+      }
 
       notifyChatTyping(false);
       chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
@@ -2282,6 +2543,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (geminiPrompt) {
         void askGeminiInChat(geminiPrompt, message.id);
       }
+      return true;
     },
     [
       activePersona,
@@ -2298,7 +2560,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const sendChatCard = useCallback(
-    async (card: ChatCardPayload) => {
+    async (card: ChatCardPayload): Promise<boolean> => {
+      if (!ensureOnlineForWrite()) return false;
       const encoded = encodeChatCardContent(card);
       const message: ChatMessage = {
         id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2308,10 +2571,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate((prev) => ({
-        ...prev,
-        chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
-      }));
+      if (
+        !persistLocalUpdate((prev) => ({
+          ...prev,
+          chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+        }))
+      ) {
+        return false;
+      }
 
       chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
       runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
@@ -2323,8 +2590,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           tag: 'love-chat-card',
         });
       }
+      return true;
     },
-    [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
+    [activePersona, ensureOnlineForWrite, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
   const sendChatNudge = useCallback(
@@ -2337,13 +2605,17 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      persistLocalUpdate(
-        (prev) => ({
-          ...prev,
-          chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
-        }),
-        'Đã gửi tín hiệu yêu thương!',
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            chatMessages: mergeChatMessage(prev.chatMessages ?? [], message),
+          }),
+          'Đã gửi tín hiệu yêu thương!',
+        )
+      ) {
+        return;
+      }
       setNudgePulseAt(Date.now());
       chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
       chatRealtimeRef.current?.sendNudge(activePersona, text).catch(() => {});
@@ -2373,12 +2645,16 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (!target) return;
       const nextReactions = toggleChatReaction(target.reactions, activePersona, emoji);
 
-      persistLocalUpdate((prev) => ({
-        ...prev,
-        chatMessages: (prev.chatMessages ?? []).map((m) =>
-          m.id === messageId ? { ...m, reactions: nextReactions } : m,
-        ),
-      }));
+      if (
+        !persistLocalUpdate((prev) => ({
+          ...prev,
+          chatMessages: (prev.chatMessages ?? []).map((m) =>
+            m.id === messageId ? { ...m, reactions: nextReactions } : m,
+          ),
+        }))
+      ) {
+        return;
+      }
       chatRealtimeRef.current
         ?.sendMessageSync({ type: 'react', messageId, reactions: nextReactions })
         .catch(() => {});
@@ -2407,17 +2683,21 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       };
       const nextContent = encodeChatCardContent(updatedCard);
 
-      persistLocalUpdate(
-        (prev) => ({
-          ...prev,
-          chatMessages: (prev.chatMessages ?? []).map((m) =>
-            m.id === messageId ? { ...m, content: nextContent } : m,
-          ),
-        }),
-        nextStatus === 'sent'
-          ? 'Đã đánh dấu đã chuyển MoMo!'
-          : 'Đã xác nhận đã nhận tiền ❤️',
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            chatMessages: (prev.chatMessages ?? []).map((m) =>
+              m.id === messageId ? { ...m, content: nextContent } : m,
+            ),
+          }),
+          nextStatus === 'sent'
+            ? 'Đã đánh dấu đã chuyển MoMo!'
+            : 'Đã xác nhận đã nhận tiền ❤️',
+        )
+      ) {
+        return;
+      }
       chatRealtimeRef.current
         ?.sendMessageSync({ type: 'update_content', messageId, content: nextContent })
         .catch(() => {});
@@ -2439,38 +2719,40 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
-  const submitRpsChoice = useCallback(
-    (messageId: string, choice: RpsChoice) => {
+  const mutateMinigameMessage = useCallback(
+    (
+      messageId: string,
+      updater: (cur: MiniGameCardData) => MiniGameCardData | null,
+      toastMessage: string,
+      pushPayload: { title: string; body: string },
+    ) => {
       const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
       if (!target) return;
       const parsed = parseChatCardContent(target.content);
-      if (!parsed || parsed.kind !== 'minigame' || !parsed.minigame || parsed.minigame.game !== 'rps') {
-        return;
-      }
-      if (parsed.minigame.choices?.[activePersona]) return;
+      if (!parsed || parsed.kind !== 'minigame' || !parsed.minigame) return;
 
-      const nextChoices = {
-        ...(parsed.minigame.choices ?? {}),
-        [activePersona]: choice,
-      };
+      const nextMinigame = updater(parsed.minigame);
+      if (!nextMinigame) return;
+
       const updatedCard: ChatCardPayload = {
         ...parsed,
-        minigame: {
-          ...parsed.minigame,
-          choices: nextChoices,
-        },
+        minigame: nextMinigame,
       };
       const nextContent = encodeChatCardContent(updatedCard);
 
-      persistLocalUpdate(
-        (prev) => ({
-          ...prev,
-          chatMessages: (prev.chatMessages ?? []).map((m) =>
-            m.id === messageId ? { ...m, content: nextContent } : m,
-          ),
-        }),
-        'Đã ra lựa chọn Oẳn tù tì!',
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            chatMessages: (prev.chatMessages ?? []).map((m) =>
+              m.id === messageId ? { ...m, content: nextContent } : m,
+            ),
+          }),
+          toastMessage,
+        )
+      ) {
+        return;
+      }
       chatRealtimeRef.current
         ?.sendMessageSync({ type: 'update_content', messageId, content: nextContent })
         .catch(() => {});
@@ -2480,25 +2762,148 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
       if (!partnerInChat) {
         pushToPartner({
-          title: `${getPartnerName(activePersona)} đã ra chiêu Oẳn tù tì!`,
-          body: 'Mở khung Chat để xem kết quả thắng thua nhé!',
+          ...pushPayload,
           tag: 'love-chat-minigame',
         });
       }
     },
-    [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
+    [partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
+  );
+
+  const submitRpsChoice = useCallback(
+    (messageId: string, choice: RpsChoice) => {
+      mutateMinigameMessage(
+        messageId,
+        (cur) => {
+          if (cur.game !== 'rps' || cur.choices?.[activePersona]) return null;
+          return {
+            ...cur,
+            choices: {
+              ...(cur.choices ?? {}),
+              [activePersona]: choice,
+            },
+          };
+        },
+        'Đã ra lựa chọn Oẳn tù tì!',
+        {
+          title: `${getPartnerName(activePersona)} đã ra chiêu Oẳn tù tì!`,
+          body: 'Mở khung Chat để xem kết quả thắng thua nhé!',
+        },
+      );
+    },
+    [activePersona, getPartnerName, mutateMinigameMessage],
+  );
+
+  const submitQuizAnswers = useCallback(
+    (messageId: string, picks: number[]) => {
+      mutateMinigameMessage(
+        messageId,
+        (cur) => {
+          if (cur.game !== 'quiz' || !cur.quiz) return null;
+          if ((cur.quiz.answers?.[activePersona]?.length ?? 0) >= cur.quiz.questions.length) {
+            return null;
+          }
+          return {
+            ...cur,
+            quiz: {
+              ...cur.quiz,
+              answers: {
+                ...(cur.quiz.answers ?? {}),
+                [activePersona]: picks,
+              },
+            },
+          };
+        },
+        'Đã hoàn thành bộ câu hỏi Đoán ý nhau!',
+        {
+          title: `${getPartnerName(activePersona)} đã xong bộ câu hỏi Đoán ý nhau!`,
+          body: 'Vào khung Chat để trả lời và xem độ hợp cạ % của hai bạn nhé!',
+        },
+      );
+    },
+    [activePersona, getPartnerName, mutateMinigameMessage],
+  );
+
+  const launchCoupleQuizCard = useCallback(
+    async (params: { topic: CoupleQuizTopic; stake?: string }): Promise<boolean> => {
+      if (!ensureOnlineForWrite()) return false;
+      const partnerAName = stateRef.current.profile.partnerAName;
+      const partnerBName = stateRef.current.profile.partnerBName;
+      const topicLabel = getCoupleQuizTopicLabel(params.topic);
+      const cleanStake = params.stake?.trim() || undefined;
+
+      setIsGeneratingQuiz(true);
+      let questions = null as ReturnType<typeof parseCoupleQuizGeminiResponse>;
+      let aiGenerated = false;
+
+      try {
+        if (spaceId && passcodeHash) {
+          try {
+            const res = await askGeminiChatDb(spaceId, passcodeHash, {
+              prompt: buildCoupleQuizGeminiPrompt({
+                partnerAName,
+                partnerBName,
+                topic: params.topic,
+              }),
+              senderName: getPartnerName(activePersona),
+              partnerAName,
+              partnerBName,
+              history: [],
+            });
+            questions = parseCoupleQuizGeminiResponse(res.reply);
+            aiGenerated = Boolean(questions);
+          } catch {
+            questions = null;
+          }
+        }
+
+        if (!questions) {
+          questions = buildFallbackCoupleQuizQuestions({
+            partnerAName,
+            partnerBName,
+            topic: params.topic,
+          });
+        }
+
+        return await sendChatCard({
+          kind: 'minigame',
+          title: `Đoán ý nhau · ${topicLabel}`,
+          subtitle: cleanStake
+            ? `${questions.length} câu · Kèo: ${cleanStake}`
+            : `Bộ ${questions.length} câu hỏi kiểm tra độ hiểu nhau`,
+          minigame: {
+            game: 'quiz',
+            stake: cleanStake,
+            playedBy: activePersona,
+            quiz: {
+              topic: topicLabel,
+              aiGenerated,
+              questions,
+              answers: {},
+            },
+          },
+        });
+      } finally {
+        setIsGeneratingQuiz(false);
+      }
+    },
+    [activePersona, ensureOnlineForWrite, getPartnerName, passcodeHash, sendChatCard, spaceId],
   );
 
   const deleteChatMessage = useCallback(
     (messageId: string) => {
       const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
-      persistLocalUpdate(
-        (prev) => ({
-          ...prev,
-          chatMessages: (prev.chatMessages ?? []).filter((m) => m.id !== messageId),
-        }),
-        'Đã thu hồi tin nhắn.',
-      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            chatMessages: (prev.chatMessages ?? []).filter((m) => m.id !== messageId),
+          }),
+          'Đã thu hồi tin nhắn.',
+        )
+      ) {
+        return;
+      }
       chatRealtimeRef.current?.sendMessageSync({ type: 'delete', messageId }).catch(() => {});
       runRemoteMutation(async (sid, hash) => {
         await deleteChatMessageDb(sid, hash, messageId);
@@ -2524,7 +2929,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (isUnlocked) {
         const nextTheme = { ...stateRef.current.theme, activeTheme: themeId };
         persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }));
-        runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+        runRemoteMutation((sid, hash) => updateThemeFieldsDb(sid, hash, { activeTheme: themeId }));
       } else {
         setPreviewTheme((prev) => ({
           ...(prev ?? stateRef.current.theme),
@@ -2543,8 +2948,15 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         activeTheme: 'custom',
         customBackgroundBase64: imageBase64,
       };
-      persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }), 'Đã cập nhật ảnh nền kỷ niệm!');
-      runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+      if (!persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }), 'Đã cập nhật ảnh nền kỷ niệm!')) {
+        return;
+      }
+      runRemoteMutation((sid, hash) =>
+        updateThemeFieldsDb(sid, hash, {
+          activeTheme: 'custom',
+          customBackgroundBase64: imageBase64,
+        }),
+      );
       pushToPartner({
         title: `${getPartnerName(activePersona)} vừa đổi ảnh nền khoảnh khắc`,
         body: 'Mở Yêu Mỗi Ngày để ngắm bức ảnh nền mới của hai bạn nhé!',
@@ -2555,11 +2967,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const updateThemeVisuals = useCallback(
-    (patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles' | 'particleEffect'>>) => {
+    (patch: Partial<Pick<ThemeConfig, 'dimmerOpacity' | 'blurAmount' | 'enableParticles' | 'particleEffect' | 'backgroundPosition'>>) => {
       if (isUnlocked) {
         const nextTheme = { ...stateRef.current.theme, ...patch };
         persistLocalUpdate((prev) => ({ ...prev, theme: nextTheme }));
-        runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+        runRemoteMutation((sid, hash) => updateThemeFieldsDb(sid, hash, patch));
       } else {
         setPreviewTheme((prev) => ({ ...(prev ?? stateRef.current.theme), ...patch }));
       }
@@ -2588,7 +3000,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         (prev) => ({ ...prev, theme: nextTheme }),
         `Đã lưu thông tin nhận MoMo/QR của ${getPartnerName(persona)}!`,
       );
-      runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+      runRemoteMutation((sid, hash) =>
+        updateThemeFieldsDb(sid, hash, {
+          paymentProfiles: { [persona]: cleaned },
+        }),
+      );
     },
     [getPartnerName, persistLocalUpdate, runRemoteMutation],
   );
@@ -2612,7 +3028,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         (prev) => ({ ...prev, theme: nextTheme }),
         'Đã lưu giao diện & biệt danh khung chat!',
       );
-      runRemoteMutation((sid, hash) => updateCoupleSpaceDb(sid, hash, { theme_config: nextTheme }));
+      runRemoteMutation((sid, hash) =>
+        updateThemeFieldsDb(sid, hash, { chatCustomization: patch }),
+      );
     },
     [persistLocalUpdate, runRemoteMutation],
   );
@@ -2620,6 +3038,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   const todayDeepTalk = useMemo(
     () => resolveTodayDeepTalkEntry(state.theme.deepTalkByDate, todayKey),
     [state.theme.deepTalkByDate, todayKey],
+  );
+
+  const deepTalkReminder = useMemo(
+    () => normalizeDeepTalkReminderConfig(state.theme.deepTalkReminder),
+    [state.theme.deepTalkReminder],
   );
 
   const refreshDailyDeepTalkQuestion = useCallback(
@@ -2640,6 +3063,9 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         return;
       }
 
+      if (!ensureOnlineForWrite({ silent: !forceNew })) {
+        return;
+      }
       if (!spaceId || !passcodeHash) {
         if (forceNew) {
           showToast('Cần mở khóa mã bí mật và kết nối mạng để Gemini gợi ý câu mới.', 'error');
@@ -2726,7 +3152,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   // Automatically ask Gemini for a fresh Daily Deep Talk question once per new day when unlocked
   useEffect(() => {
-    if (!isUnlocked || !spaceId || !passcodeHash) return;
+    if (!isUnlocked || !spaceId || !passcodeHash || syncStatus === 'offline' || !isBrowserOnline()) return;
     if (attemptedAutoDeepTalkDatesRef.current.has(todayKey)) return;
 
     const existing = state.theme.deepTalkByDate?.[todayKey];
@@ -2744,13 +3170,15 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     refreshDailyDeepTalkQuestion,
     spaceId,
     state.theme.deepTalkByDate,
+    syncStatus,
     todayKey,
   ]);
 
   const submitDeepTalkAnswer = useCallback(
-    async (rawText: string) => {
+    async (rawText: string): Promise<boolean> => {
       const text = rawText.trim();
-      if (!text) return;
+      if (!text) return false;
+      if (!ensureOnlineForWrite()) return false;
 
       const base = resolveTodayDeepTalkEntry(stateRef.current.theme.deepTalkByDate, todayKey);
       const nowIso = new Date().toISOString();
@@ -2766,20 +3194,24 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         updatedAt: nowIso,
       };
 
-      persistLocalUpdate((prev) => {
-        const curMap = prev.theme.deepTalkByDate ?? {};
-        const merged = mergeDeepTalkEntry(curMap[todayKey], incomingEntry);
-        return {
-          ...prev,
-          theme: {
-            ...prev.theme,
-            deepTalkByDate: pruneDeepTalkByDate({
-              ...curMap,
-              [todayKey]: merged,
-            }),
-          },
-        };
-      }, 'Đã lưu câu trả lời Câu hỏi mỗi ngày!');
+      if (
+        !persistLocalUpdate((prev) => {
+          const curMap = prev.theme.deepTalkByDate ?? {};
+          const merged = mergeDeepTalkEntry(curMap[todayKey], incomingEntry);
+          return {
+            ...prev,
+            theme: {
+              ...prev.theme,
+              deepTalkByDate: pruneDeepTalkByDate({
+                ...curMap,
+                [todayKey]: merged,
+              }),
+            },
+          };
+        }, 'Đã lưu câu trả lời Câu hỏi mỗi ngày!')
+      ) {
+        return false;
+      }
 
       runRemoteMutation((sid, hash) => saveDeepTalkEntryDb(sid, hash, incomingEntry));
 
@@ -2788,8 +3220,42 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         body: 'Vào trả lời câu hỏi hôm nay để mở khóa xem đáp án của người thương nhé!',
         tag: `deep-talk-${todayKey}`,
       });
+      return true;
     },
-    [activePersona, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation, todayKey],
+    [activePersona, ensureOnlineForWrite, getPartnerName, persistLocalUpdate, pushToPartner, runRemoteMutation, todayKey],
+  );
+
+  const updateDeepTalkReminder = useCallback(
+    (patch: Partial<DeepTalkReminderConfig>) => {
+      const merged = normalizeDeepTalkReminderConfig({
+        ...stateRef.current.theme.deepTalkReminder,
+        timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+        ...patch,
+      });
+
+      const toastMsg =
+        patch.enabled !== undefined
+          ? merged.enabled
+            ? `Đã bật nhắc Deep Talk mỗi tối lúc ${merged.time}!`
+            : 'Đã tắt nhắc Deep Talk buổi tối.'
+          : patch.time
+            ? `Đã đổi giờ nhắc Deep Talk sang ${merged.time}!`
+            : undefined;
+
+      persistLocalUpdate(
+        (prev) => ({
+          ...prev,
+          theme: {
+            ...prev.theme,
+            deepTalkReminder: merged,
+          },
+        }),
+        toastMsg,
+      );
+
+      runRemoteMutation((sid, hash) => saveDeepTalkReminderConfigDb(sid, hash, merged));
+    },
+    [persistLocalUpdate, runRemoteMutation],
   );
 
   const shareDeepTalkToChat = useCallback(async () => {
@@ -2806,9 +3272,199 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     if (ansA) lines.push(`• ${partnerA}: ${ansA}`);
     if (ansB) lines.push(`• ${partnerB}: ${ansB}`);
 
-    await sendChatMessage({ content: lines.join('\n') });
-    showToast('Đã chia sẻ Câu hỏi mỗi ngày vào phòng chat!', 'success');
+    const sent = await sendChatMessage({ content: lines.join('\n') });
+    if (sent) {
+      showToast('Đã chia sẻ Câu hỏi mỗi ngày vào phòng chat!', 'success');
+    }
   }, [getPartnerName, sendChatMessage, showToast, todayKey]);
+
+  const datePlans = useMemo(
+    () => pruneAndSortDatePlans(state.theme.datePlans ?? []),
+    [state.theme.datePlans],
+  );
+
+  const nextDatePlan = useMemo(
+    () => findNextUpcomingDatePlan(datePlans, now),
+    [datePlans, now],
+  );
+
+  const commitDatePlans = useCallback(
+    (updater: (cur: DatePlanItem[]) => DatePlanItem[], toastMessage?: string): boolean => {
+      const nextList = pruneAndSortDatePlans(updater(stateRef.current.theme.datePlans ?? []));
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            theme: {
+              ...prev.theme,
+              datePlans: nextList,
+            },
+          }),
+          toastMessage,
+        )
+      ) {
+        return false;
+      }
+      runRemoteMutation((sid, hash) => saveDatePlansDb(sid, hash, nextList));
+      return true;
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const addDatePlan = useCallback(
+    (payload: {
+      title: string;
+      date: string;
+      time: string;
+      placeName?: string;
+      lat?: number;
+      lng?: number;
+      budgetVnd?: number;
+      note?: string;
+      checklistLabels: string[];
+    }): boolean => {
+      const title = payload.title.trim();
+      if (!title || !payload.date || !payload.time) return false;
+
+      const nowIso = new Date().toISOString();
+      const nextItem: DatePlanItem = {
+        id: `date-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        date: payload.date,
+        time: payload.time,
+        placeName: payload.placeName?.trim() || undefined,
+        lat: typeof payload.lat === 'number' ? payload.lat : undefined,
+        lng: typeof payload.lng === 'number' ? payload.lng : undefined,
+        budgetVnd:
+          typeof payload.budgetVnd === 'number' && payload.budgetVnd > 0
+            ? Math.round(payload.budgetVnd)
+            : undefined,
+        note: payload.note?.trim() || undefined,
+        checklist: createDatePlanChecklist(payload.checklistLabels),
+        status: 'upcoming',
+        createdBy: activePersona,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      if (!commitDatePlans((cur) => [nextItem, ...cur], 'Đã lên lịch buổi hẹn mới!')) {
+        return false;
+      }
+
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa lên lịch hẹn hò`,
+        body: `${title} · ${formatDisplayDate(payload.date)} lúc ${payload.time}`,
+        tag: `date-plan-${nextItem.id}`,
+      });
+      return true;
+    },
+    [activePersona, commitDatePlans, getPartnerName, pushToPartner],
+  );
+
+  const toggleDatePlanChecklist = useCallback(
+    (planId: string, itemId: string) => {
+      const nowIso = new Date().toISOString();
+      commitDatePlans((cur) =>
+        cur.map((plan) => {
+          if (plan.id !== planId) return plan;
+          return {
+            ...plan,
+            updatedAt: nowIso,
+            checklist: plan.checklist.map((item) => {
+              if (item.id !== itemId) return item;
+              const exists = item.checkedBy.includes(activePersona);
+              return {
+                ...item,
+                checkedBy: exists
+                  ? item.checkedBy.filter((p) => p !== activePersona)
+                  : [...item.checkedBy, activePersona],
+              };
+            }),
+          };
+        }),
+      );
+    },
+    [activePersona, commitDatePlans],
+  );
+
+  const addDatePlanChecklistItem = useCallback(
+    (planId: string, label: string) => {
+      const clean = label.trim();
+      if (!clean) return;
+      const nowIso = new Date().toISOString();
+      commitDatePlans((cur) =>
+        cur.map((plan) => {
+          if (plan.id !== planId) return plan;
+          if (plan.checklist.some((i) => i.label.toLowerCase() === clean.toLowerCase())) {
+            return plan;
+          }
+          return {
+            ...plan,
+            updatedAt: nowIso,
+            checklist: [
+              ...plan.checklist,
+              ...createDatePlanChecklist([clean]),
+            ],
+          };
+        }),
+        'Đã thêm đồ cần mang vào kế hoạch hẹn!',
+      );
+    },
+    [commitDatePlans],
+  );
+
+  const toggleDatePlanStatus = useCallback(
+    (planId: string) => {
+      const nowIso = new Date().toISOString();
+      commitDatePlans(
+        (cur) =>
+          cur.map((plan) =>
+            plan.id === planId
+              ? {
+                  ...plan,
+                  status: plan.status === 'upcoming' ? 'completed' : 'upcoming',
+                  updatedAt: nowIso,
+                }
+              : plan,
+          ),
+        'Đã cập nhật trạng thái buổi hẹn!',
+      );
+    },
+    [commitDatePlans],
+  );
+
+  const deleteDatePlan = useCallback(
+    (planId: string) => {
+      commitDatePlans((cur) => cur.filter((p) => p.id !== planId), 'Đã xóa kế hoạch hẹn hò.');
+    },
+    [commitDatePlans],
+  );
+
+  const shareDatePlanToChat = useCallback(
+    async (plan: DatePlanItem) => {
+      const lines = [
+        `🗓️ Lịch hẹn hò: ${plan.title}`,
+        `⏰ Thời gian: ${formatDisplayDate(plan.date)} lúc ${plan.time}`,
+      ];
+      if (plan.placeName) {
+        lines.push(`📍 Địa điểm: ${plan.placeName}`);
+      }
+      if (typeof plan.lat === 'number' && typeof plan.lng === 'number') {
+        lines.push(`🗺️ Chỉ đường: ${buildGoogleMapsDirectionsUrl(plan.lat, plan.lng)}`);
+      }
+      if (plan.budgetVnd && plan.budgetVnd > 0) {
+        lines.push(`💸 Dự chi: ${formatVnd(plan.budgetVnd)}`);
+      }
+      if (plan.checklist.length > 0) {
+        lines.push(`🎒 Đồ cần mang: ${plan.checklist.map((i) => i.label).join(', ')}`);
+      }
+      const sent = await sendChatMessage({ content: lines.join('\n') });
+      if (sent) {
+        showToast('Đã gửi lịch hẹn vào phòng chat!', 'success');
+      }
+    },
+    [sendChatMessage, showToast],
+  );
 
   // Settings & Backup
   const updateProfile = useCallback(
@@ -2871,18 +3527,19 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   const changePasscode = useCallback(
     async (newPasscode: string) => {
-      const nextHash = await hashPasscode(newPasscode);
-
-      if (spaceId && passcodeHash) {
-        const ok = await changePasscodeOnSupabase(spaceId, passcodeHash, nextHash);
-        if (!ok) {
-          showToast('Không thể đổi mã bí mật (phiên xác thực không khớp).', 'error');
-          return;
-        }
-        updateSessionPasscodeHash(nextHash);
-      } else {
-        updateSessionPasscodeHash(nextHash);
+      if (!ensureOnlineForWrite()) return;
+      if (!spaceId || !passcodeHash) {
+        showToast('Vui lòng mở khóa mã bí mật trước khi đổi mật khẩu.', 'error');
+        return;
       }
+
+      const nextHash = await hashPasscode(newPasscode);
+      const ok = await changePasscodeOnSupabase(spaceId, passcodeHash, nextHash);
+      if (!ok) {
+        showToast('Không thể đổi mã bí mật (phiên xác thực không khớp).', 'error');
+        return;
+      }
+      updateSessionPasscodeHash(nextHash);
 
       persistLocalUpdate(
         (prev) => ({
@@ -2896,29 +3553,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         'Đã đổi mã bí mật mới thành công!',
       );
     },
-    [spaceId, passcodeHash, updateSessionPasscodeHash, persistLocalUpdate, showToast],
+    [ensureOnlineForWrite, spaceId, passcodeHash, updateSessionPasscodeHash, persistLocalUpdate, showToast],
   );
-
-  const importBackupState = useCallback(
-    (nextState: LoveAppState) => {
-      const rolled = ensureTodayRecord(nextState, new Date()).state;
-      saveAppState(rolled);
-      setState(rolled);
-      showToast('Đã khôi phục dữ liệu từ bản sao lưu!', 'success');
-
-      runRemoteMutation((sid, hash) => importBackupToSupabaseDb(sid, hash, rolled));
-    },
-    [runRemoteMutation, showToast],
-  );
-
-  const resetToDemoState = useCallback(() => {
-    const fresh = createSeedState(new Date());
-    saveAppState(fresh);
-    setState(fresh);
-    showToast('Đã khôi phục dữ liệu mẫu ban đầu.', 'info');
-
-    runRemoteMutation((sid, hash) => importBackupToSupabaseDb(sid, hash, fresh));
-  }, [runRemoteMutation, showToast]);
 
   const storageUsage = useMemo(() => getStorageUsage(state), [state]);
 
@@ -2993,8 +3629,12 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           personaMoods[activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy'] ?? null,
         isAskingGemini,
         isGeneratingRecap,
+        isGeneratingQuiz,
         todayDeepTalk,
+        deepTalkReminder,
         isRefreshingDeepTalk,
+        datePlans,
+        nextDatePlan,
         nudgePulseAt,
         setMyChatMood,
         sendChatMessage,
@@ -3002,10 +3642,19 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         sendMonthlyRecapToChat,
         refreshDailyDeepTalkQuestion,
         submitDeepTalkAnswer,
+        updateDeepTalkReminder,
         shareDeepTalkToChat,
+        addDatePlan,
+        toggleDatePlanChecklist,
+        addDatePlanChecklistItem,
+        toggleDatePlanStatus,
+        deleteDatePlan,
+        shareDatePlanToChat,
         sendChatCard,
         updateMomoCardStatus,
         submitRpsChoice,
+        launchCoupleQuizCard,
+        submitQuizAnswers,
         sendChatNudge,
         toggleMessageReaction,
         deleteChatMessage,
@@ -3022,8 +3671,6 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         addCustomMilestone,
         deleteCustomMilestone,
         changePasscode,
-        importBackupState,
-        resetToDemoState,
       }}
     >
       {children}

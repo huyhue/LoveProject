@@ -38,6 +38,7 @@ function LoveSpaceShell() {
     myChatMood,
     partnerChatMood,
     todayDeepTalk,
+    nextDatePlan,
     nudgePulseAt,
     nextTrack,
     toast,
@@ -89,13 +90,16 @@ function LoveSpaceShell() {
           reminders={state.reminders}
           watchParty={watchParty}
           todayDeepTalk={todayDeepTalk}
+          nextDatePlan={nextDatePlan}
           myChatMood={myChatMood}
           partnerChatMood={partnerChatMood}
           activePersona={activePersona}
           now={now}
           getPartnerName={getPartnerName}
           onOpenDailyCare={() => openFeaturePanel('daily_care', 'today')}
+          onOpenDeepTalk={() => openFeaturePanel('daily_care', 'deep_talk')}
           onOpenReminders={() => openFeaturePanel('daily_care', 'reminders')}
+          onOpenDatePlanner={() => openFeaturePanel('daily_care', 'date_plan')}
           onOpenWheel={() => openFeaturePanel('wheel')}
           onOpenWatchParty={() => openFeaturePanel('music_watch', 'movie')}
           onOpenChat={() => setActivePanel('chat')}
@@ -129,7 +133,12 @@ function LoveSpaceShell() {
       <DailyCarePanel
         isOpen={activePanel === 'daily_care'}
         initialTab={
-          activeSubTab === 'reminders' || activeSubTab === 'history' ? activeSubTab : 'today'
+          activeSubTab === 'reminders' ||
+          activeSubTab === 'date_plan' ||
+          activeSubTab === 'history' ||
+          activeSubTab === 'deep_talk'
+            ? activeSubTab
+            : 'today'
         }
         onClose={() => setActivePanel('none')}
       />

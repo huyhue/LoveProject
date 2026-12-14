@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlarmClock,
   Calendar,
+  CalendarHeart,
   Check,
   Heart,
   History,
@@ -20,11 +21,12 @@ import { formatDisplayDate } from '../../services/dateCalculator';
 import { CareTemplateItem, MoodTag } from '../../types/app';
 import { RemindersTabContent } from '../reminders/RemindersPanel';
 import { DailyDeepTalkCard } from './DailyDeepTalkCard';
+import { DatePlannerTab } from './DatePlannerTab';
 
 export interface DailyCarePanelProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
-  readonly initialTab?: 'today' | 'reminders' | 'history';
+  readonly initialTab?: 'today' | 'reminders' | 'date_plan' | 'history' | 'deep_talk';
 }
 
 const MOOD_OPTIONS: { id: MoodTag; label: string }[] = [
@@ -40,6 +42,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
   const {
     state,
     todayKey,
+    datePlans,
     getPartnerName,
     addDailyNote,
     pinDailyNote,
@@ -50,7 +53,9 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     updateCareTemplates,
   } = useLoveApp();
 
-  const [mode, setMode] = useState<'today' | 'reminders' | 'history'>(initialTab ?? 'today');
+  const [mode, setMode] = useState<'today' | 'reminders' | 'date_plan' | 'history'>(
+    initialTab === 'deep_talk' ? 'today' : (initialTab ?? 'today'),
+  );
   const [selectedHistoryDate, setSelectedHistoryDate] = useState<string>('');
   const [noteContent, setNoteContent] = useState('');
   const [noteMood, setNoteMood] = useState<MoodTag>('happy');
@@ -63,9 +68,16 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
   const [newTemplateLabel, setNewTemplateLabel] = useState('');
 
   useEffect(() => {
-    if (isOpen && initialTab) {
-      setMode(initialTab);
+    if (!isOpen || !initialTab) return;
+    if (initialTab === 'deep_talk') {
+      setMode('today');
+      const timer = window.setTimeout(() => {
+        const el = document.querySelector('[data-testid="daily-deep-talk-card"]');
+        el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      }, 60);
+      return () => window.clearTimeout(timer);
     }
+    setMode(initialTab);
   }, [initialTab, isOpen]);
 
   const todayRecord = state.dailyLogs[todayKey];
@@ -87,8 +99,9 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     e.preventDefault();
     if (!noteContent.trim()) return;
     requireWriteAccess(() => {
-      addDailyNote(noteContent, noteMood, pinToCenter);
-      setNoteContent('');
+      if (addDailyNote(noteContent, noteMood, pinToCenter)) {
+        setNoteContent('');
+      }
     });
   };
 
@@ -96,8 +109,9 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     e.preventDefault();
     if (!adHocLabel.trim()) return;
     requireWriteAccess(() => {
-      addAdHocTask(adHocLabel);
-      setAdHocLabel('');
+      if (addAdHocTask(adHocLabel)) {
+        setAdHocLabel('');
+      }
     });
   };
 
@@ -118,6 +132,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     : 0;
   const totalCount = todayRecord ? todayRecord.checklist.length : 0;
   const activeReminderCount = (state.reminders ?? []).filter((r) => r.enabled).length;
+  const upcomingDateCount = datePlans.filter((p) => p.status === 'upcoming').length;
 
   return (
     <GlassModal
@@ -151,6 +166,18 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             </button>
             <button
               type="button"
+              onClick={() => setMode('date_plan')}
+              className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3.5 sm:text-xs ${
+                mode === 'date_plan'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-tertiary'
+              }`}
+            >
+              <CalendarHeart className="h-3.5 w-3.5" />
+              <span>Hẹn hò ({upcomingDateCount})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setMode('history')}
               className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 mode === 'history' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
@@ -170,6 +197,8 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     >
       {mode === 'reminders' ? (
         <RemindersTabContent />
+      ) : mode === 'date_plan' ? (
+        <DatePlannerTab />
       ) : mode === 'today' ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

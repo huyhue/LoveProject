@@ -65,10 +65,24 @@ import {
   resolveCoupleAtmosphere,
 } from '../moodAtmosphereService';
 import {
+  createDatePlanChecklist,
+  describeDatePlanCountdown,
+  findNextUpcomingDatePlan,
+} from '../datePlannerService';
+import {
+  buildCoupleQuizGeminiPrompt,
+  buildFallbackCoupleQuizQuestions,
+  evaluateCoupleQuizResult,
+  parseCoupleQuizGeminiResponse,
+} from '../coupleQuizService';
+import {
   buildDeepTalkGeminiPrompt,
+  buildDeepTalkReminderPushPayload,
   canSeePartnerDeepTalkAnswer,
   cleanDeepTalkQuestionOutput,
+  isDeepTalkReminderDueAt,
   mergeDeepTalkEntry,
+  normalizeDeepTalkReminderConfig,
   pickCuratedDeepTalkQuestion,
 } from '../deepTalkService';
 import {
@@ -83,6 +97,7 @@ import {
   pickAdjacentShortClip,
 } from '../shortFeedService';
 import {
+  calculateCountdownBreakdown,
   calculateDaysTogether,
   calculateDurationBreakdown,
   getLocalDateKey,
@@ -789,5 +804,215 @@ describe('storageService & cryptoService', () => {
     expect(withBoth.question).toBe('Câu hỏi Gemini?');
     expect(canSeePartnerDeepTalkAnswer(withBoth, 'gia_huy')).toBe(true);
     expect(withBoth.answers.thanh_yen?.text).toBe('Đi Đà Lạt nha');
+  });
+
+  it('schedules nightly Deep Talk reminder only when enabled, due, and unanswered', () => {
+    const eveningDue = new Date(2026, 11, 14, 20, 30);
+    const cfg = normalizeDeepTalkReminderConfig({
+      enabled: true,
+      time: '20:30',
+      onlyIfUnanswered: true,
+    });
+
+    expect(
+      isDeepTalkReminderDueAt({
+        config: cfg,
+        deepTalkByDate: {},
+        now: eveningDue,
+      }),
+    ).toBe(true);
+
+    expect(
+      isDeepTalkReminderDueAt({
+        config: cfg,
+        deepTalkByDate: {
+          '2026-12-14': {
+            date: '2026-12-14',
+            question: 'Tối nay vui không?',
+            source: 'gemini',
+            answers: {
+              gia_huy: { text: 'Vui lắm!', answeredAt: '2026-12-14T19:00:00Z' },
+            },
+            updatedAt: '2026-12-14T19:00:00Z',
+          },
+        },
+        now: eveningDue,
+      }),
+    ).toBe(false);
+
+    expect(
+      isDeepTalkReminderDueAt({
+        config: { ...cfg, onlyIfUnanswered: false },
+        deepTalkByDate: {
+          '2026-12-14': {
+            date: '2026-12-14',
+            question: 'Tối nay vui không?',
+            source: 'gemini',
+            answers: {
+              gia_huy: { text: 'Vui lắm!', answeredAt: '2026-12-14T19:00:00Z' },
+            },
+            updatedAt: '2026-12-14T19:00:00Z',
+          },
+        },
+        now: eveningDue,
+      }),
+    ).toBe(true);
+
+    expect(
+      isDeepTalkReminderDueAt({
+        config: { ...cfg, lastSentDate: '2026-12-14' },
+        deepTalkByDate: {},
+        now: eveningDue,
+      }),
+    ).toBe(false);
+
+    const push = buildDeepTalkReminderPushPayload(
+      {
+        date: '2026-12-14',
+        question: 'Tối nay muốn ôm một cái không?',
+        source: 'gemini',
+        answers: {},
+        updatedAt: '2026-12-14T10:00:00Z',
+      },
+      '2026-12-14',
+      '20:30',
+    );
+    expect(push.title).toContain('20:30');
+    expect(push.body).toContain('Tối nay muốn ôm một cái không?');
+  });
+
+  it('generates, parses, and scores Couple Quiz (Đoán ý nhau) cards cleanly', () => {
+    const prompt = buildCoupleQuizGeminiPrompt({
+      partnerAName: 'Gia Huy',
+      partnerBName: 'Thanh Yên',
+      topic: 'funny',
+    });
+    expect(prompt).toContain('Couple Quiz');
+    expect(prompt).toContain('Hỏi xoáy vui');
+
+    const rawAiJson =
+      '```json\n' +
+      JSON.stringify([
+        { question: 'Ai hay dỗi hơn?', options: ['Gia Huy', 'Thanh Yên', 'Cả hai'] },
+        { question: 'Món khoái khẩu?', options: ['Lẩu', 'Nướng', 'Sushi'] },
+        { question: 'Phim thích xem?', options: ['Hài', 'Tình cảm', 'Hành động'] },
+      ]) +
+      '\n```';
+    const parsed = parseCoupleQuizGeminiResponse(rawAiJson);
+    expect(parsed).toHaveLength(3);
+    expect(parseCoupleQuizGeminiResponse('not valid json')).toBeNull();
+
+    const fallback = buildFallbackCoupleQuizQuestions({
+      partnerAName: 'Gia Huy',
+      partnerBName: 'Thanh Yên',
+      topic: 'habits',
+    });
+    expect(fallback).toHaveLength(5);
+
+    const waiting = evaluateCoupleQuizResult({
+      questions: parsed!,
+      answers: { gia_huy: [0, 1, 2] },
+    });
+    expect(waiting.state).toBe('waiting');
+
+    const scored = evaluateCoupleQuizResult({
+      questions: parsed!,
+      answers: {
+        gia_huy: [0, 1, 2],
+        thanh_yen: [0, 1, 0],
+      },
+    });
+    expect(scored.state).toBe('completed');
+    expect(scored.matchCount).toBe(2);
+    expect(scored.compatibilityPercent).toBe(67);
+    expect(scored.details[0].matched).toBe(true);
+    expect(scored.details[2].matched).toBe(false);
+  });
+
+  it('picks next upcoming date plan, deduplicates packing checklist, and formats countdown', () => {
+    const checklist = createDatePlanChecklist(['Sạc dự phòng', 'sạc dự phòng', 'Áo khoác']);
+    expect(checklist.map((i) => i.label)).toEqual(['Sạc dự phòng', 'Áo khoác']);
+
+    const now = new Date(2026, 11, 14, 18, 0);
+    const next = findNextUpcomingDatePlan(
+      [
+        {
+          id: 'done-1',
+          title: 'Đi ăn cũ',
+          date: '2026-12-10',
+          time: '19:00',
+          checklist: [],
+          status: 'completed',
+          createdBy: 'gia_huy',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'later',
+          title: 'Đi Đà Lạt',
+          date: '2026-12-20',
+          time: '08:00',
+          checklist: [],
+          status: 'upcoming',
+          createdBy: 'gia_huy',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'soon',
+          title: 'Xem phim tối nay',
+          date: '2026-12-14',
+          time: '19:30',
+          checklist: [],
+          status: 'upcoming',
+          createdBy: 'thanh_yen',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      now,
+    );
+
+    expect(next?.id).toBe('soon');
+    const soonCountdown = describeDatePlanCountdown(next!, now);
+    expect(soonCountdown.isSoon).toBe(true);
+    expect(soonCountdown.label).toContain('Hôm nay · Còn 1g30p');
+
+    const laterCountdown = describeDatePlanCountdown({ date: '2026-12-20', time: '08:00' }, now);
+    expect(laterCountdown.isSoon).toBe(false);
+    expect(laterCountdown.label).toContain('Còn 6 ngày');
+  });
+
+  it('computes exact calendar digital clock countdown (Y/M/D/H/M/S) until milestone', () => {
+    const tomorrow = calculateCountdownBreakdown(
+      '2026-12-15',
+      new Date(2026, 11, 14, 23, 0, 50),
+    );
+    expect(tomorrow).toEqual({
+      years: 0,
+      months: 0,
+      days: 0,
+      hours: 0,
+      minutes: 59,
+      seconds: 10,
+      isToday: false,
+    });
+
+    const anniv = calculateCountdownBreakdown(
+      '2027-05-18',
+      new Date(2026, 11, 14, 23, 0, 50),
+    );
+    expect(anniv).toEqual({
+      years: 0,
+      months: 5,
+      days: 3,
+      hours: 0,
+      minutes: 59,
+      seconds: 10,
+      isToday: false,
+    });
+
+    const sameDay = calculateCountdownBreakdown('2026-12-14', new Date(2026, 11, 14, 9, 0, 0));
+    expect(sameDay.isToday).toBe(true);
   });
 });

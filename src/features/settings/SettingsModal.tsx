@@ -4,18 +4,15 @@ import {
   Bell,
   Calendar,
   Cloud,
-  Download,
   Flag,
   HardDrive,
   Heart,
   Plus,
   QrCode,
   RefreshCw,
-  RotateCcw,
   Share,
   Smartphone,
   Trash2,
-  Upload,
   Wallet,
 } from 'lucide-react';
 import { GlassModal } from '../../components/ui/GlassModal';
@@ -31,7 +28,6 @@ import {
   normalizeMomoLink,
   VIETQR_BANKS,
 } from '../../services/momoService';
-import { exportBackupJson, parseBackupJson } from '../../services/storageService';
 import { CloudinaryUsageStats, fetchCloudinaryUsageDb } from '../../services/supabaseRepository';
 
 export interface SettingsModalProps {
@@ -50,8 +46,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     addCustomMilestone,
     deleteCustomMilestone,
     updatePaymentProfile,
-    importBackupState,
-    resetToDemoState,
     showToast,
   } = useLoveApp();
 
@@ -124,7 +118,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     needsIosHomeScreen,
     enableNotifications,
   } = usePushNotifications();
-  const importRef = useRef<HTMLInputElement | null>(null);
 
   const handleAddMilestone = (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,39 +165,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     });
   };
 
-  const handleExport = () => {
-    const json = exportBackupJson(state);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `yeu-moi-ngay-backup-${getLocalDateKey()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Đã tải xuống file sao lưu JSON.', 'success');
-  };
-
-  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = parseBackupJson(text);
-      importBackupState(parsed);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'File JSON không hợp lệ.', 'error');
-    } finally {
-      e.target.value = '';
-    }
-  };
-
   return (
     <GlassModal
       isOpen={isOpen}
       onClose={onClose}
       maxWidthClass="max-w-3xl"
       title="Cài đặt không gian"
-      subtitle="Tùy biến ngày kỷ niệm, bảo mật mã bí mật và sao lưu dữ liệu cục bộ"
     >
       <div className="space-y-6">
         {!isUnlocked && (
@@ -246,9 +212,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </div>
             </div>
           </div>
-          <p className="text-[11px] text-on-surface-variant">
-            Quy ước: Ngày bắt đầu được tính là Ngày 1 bên nhau.
-          </p>
         </div>
 
         {/* 1.5 Couple MoMo & VietQR Receiving Profiles */}
@@ -426,12 +389,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
           </form>
         </div>
 
-        {/* 3. Supabase Cloud Sync & Local Backup */}
+        {/* 3. Supabase Cloud Sync & Storage Quota */}
         <div className="glass-card space-y-4 rounded-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
               <HardDrive className="h-4 w-4 text-secondary" />
-              Đồng bộ Supabase &amp; Sao lưu JSON
+              Đồng bộ Supabase &amp; Dung lượng
             </h3>
             <span className="rounded-full bg-mint-soft/15 px-2.5 py-0.5 text-[11px] font-medium text-mint-soft">
               {syncStatus === 'synced'
@@ -460,7 +423,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             {storageUsage.isWarning && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-error">
                 <AlertTriangle className="h-3.5 w-3.5" />
-                Dung lượng sắp đầy (&ge; 80%). Hãy xuất file sao lưu JSON hoặc xóa bớt ảnh cũ.
+                Dung lượng sắp đầy (&ge; 80%). Hãy xóa bớt ảnh cũ để giải phóng bộ nhớ.
               </p>
             )}
           </div>
@@ -538,43 +501,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 </>
               )}
             </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={handleExport}
-              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-semibold text-tertiary transition hover:bg-white/20"
-            >
-              <Download className="h-4 w-4 text-secondary" />
-              <span>Xuất bản sao lưu (.json)</span>
-            </button>
-
-            <input
-              ref={importRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImport}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => requireWriteAccess(() => importRef.current?.click())}
-              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-semibold text-tertiary transition hover:bg-white/20"
-            >
-              <Upload className="h-4 w-4 text-primary" />
-              <span>Nhập dữ liệu (.json)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => requireWriteAccess(resetToDemoState)}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-black/30 px-3.5 text-xs text-on-surface-variant transition hover:text-error"
-              title="Khôi phục dữ liệu mẫu"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Dữ liệu mẫu</span>
-            </button>
           </div>
         </div>
 

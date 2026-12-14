@@ -9,6 +9,7 @@ import {
   getCurrentTimeHHmm,
   resolveInitialTargetDate,
 } from '../../services/reminderService';
+import { DeepTalkReminderBar } from '../daily-care/DeepTalkReminderBar';
 
 function getDefaultTimePlusMinutes(minutesAhead = 5): string {
   const future = new Date(Date.now() + minutesAhead * 60_000);
@@ -89,12 +90,16 @@ export function RemindersTabContent() {
       return;
     }
     requireWriteAccess(() => {
-      addReminder({
-        title,
-        time,
-        repeatDaily,
-        targetDate: repeatDaily ? undefined : targetDate,
-      });
+      if (
+        !addReminder({
+          title,
+          time,
+          repeatDaily,
+          targetDate: repeatDaily ? undefined : targetDate,
+        })
+      ) {
+        return;
+      }
       setTitle('');
       setHasCustomDate(false);
     });
@@ -136,6 +141,9 @@ export function RemindersTabContent() {
           </button>
         </div>
       )}
+
+      {/* Nightly Deep Talk Push Reminder */}
+      <DeepTalkReminderBar />
 
       {/* Composer */}
       <form onSubmit={handleSubmit} className="glass-card space-y-4 rounded-card p-4 sm:p-5">

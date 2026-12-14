@@ -14,6 +14,7 @@ import { useLoveApp } from '../../context/LoveAppContext';
 import { canSeePartnerDeepTalkAnswer } from '../../services/deepTalkService';
 import { formatDisplayDate } from '../../services/dateCalculator';
 import { PersonaId } from '../../types/app';
+import { DeepTalkReminderBar } from './DeepTalkReminderBar';
 
 export function DailyDeepTalkCard() {
   const { isUnlocked, activePersona, requireWriteAccess } = useAuthGate();
@@ -55,8 +56,10 @@ export function DailyDeepTalkCard() {
     requireWriteAccess(async () => {
       setIsSaving(true);
       try {
-        await submitDeepTalkAnswer(draftAnswer);
-        setIsEditingMyAnswer(false);
+        const saved = await submitDeepTalkAnswer(draftAnswer);
+        if (saved) {
+          setIsEditingMyAnswer(false);
+        }
       } finally {
         setIsSaving(false);
       }
@@ -219,6 +222,8 @@ export function DailyDeepTalkCard() {
           )}
         </div>
       </div>
+
+      <DeepTalkReminderBar compact />
     </div>
   );
 }

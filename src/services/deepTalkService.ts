@@ -1,4 +1,21 @@
-import { DailyDeepTalkAnswer, DailyDeepTalkEntry, PersonaId } from '../types/app';
+import {
+  DailyDeepTalkAnswer,
+  DailyDeepTalkEntry,
+  DeepTalkReminderConfig,
+  PersonaId,
+} from '../types/app';
+import { getLocalDateKey } from './dateCalculator';
+import { buildPushSnippet } from './pushNotificationService';
+import { getCurrentTimeHHmm } from './reminderService';
+
+export const DEFAULT_DEEP_TALK_REMINDER_TIME = '20:30';
+
+export const DEFAULT_DEEP_TALK_REMINDER: DeepTalkReminderConfig = {
+  enabled: false,
+  time: DEFAULT_DEEP_TALK_REMINDER_TIME,
+  onlyIfUnanswered: true,
+  timezoneOffsetMinutes: 420,
+};
 
 export const CURATED_DEEP_TALK_QUESTIONS: readonly string[] = [
   'Khoảnh khắc nhỏ nào trong tuần này khiến bạn bỗng thấy nhớ hoặc thương người kia hơn bình thường?',
@@ -161,4 +178,60 @@ export function canSeePartnerDeepTalkAnswer(
   if (!entry) return false;
   const partner: PersonaId = viewer === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
   return Boolean(entry.answers?.[viewer]?.text?.trim() && entry.answers?.[partner]?.text?.trim());
+}
+
+export function normalizeDeepTalkReminderConfig(
+  raw?: Partial<DeepTalkReminderConfig> | null,
+): DeepTalkReminderConfig {
+  const timeValid = raw?.time && /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : DEFAULT_DEEP_TALK_REMINDER_TIME;
+  return {
+    enabled: Boolean(raw?.enabled),
+    time: timeValid,
+    onlyIfUnanswered: raw?.onlyIfUnanswered ?? true,
+    timezoneOffsetMinutes:
+      typeof raw?.timezoneOffsetMinutes === 'number' && Number.isFinite(raw.timezoneOffsetMinutes)
+        ? raw.timezoneOffsetMinutes
+        : 420,
+    lastSentDate: raw?.lastSentDate,
+  };
+}
+
+export function hasAnyDeepTalkAnswer(entry?: DailyDeepTalkEntry): boolean {
+  if (!entry?.answers) return false;
+  return Boolean(entry.answers.gia_huy?.text?.trim() || entry.answers.thanh_yen?.text?.trim());
+}
+
+export function isDeepTalkReminderDueAt(params: {
+  config?: DeepTalkReminderConfig | null;
+  deepTalkByDate?: Record<string, DailyDeepTalkEntry>;
+  now?: Date;
+}): boolean {
+  const cfg = normalizeDeepTalkReminderConfig(params.config);
+  if (!cfg.enabled) return false;
+
+  const now = params.now ?? new Date();
+  const dateKey = getLocalDateKey(now);
+  if (cfg.lastSentDate === dateKey) return false;
+  if (cfg.time !== getCurrentTimeHHmm(now)) return false;
+
+  if (cfg.onlyIfUnanswered && hasAnyDeepTalkAnswer(params.deepTalkByDate?.[dateKey])) {
+    return false;
+  }
+
+  return true;
+}
+
+export function buildDeepTalkReminderPushPayload(
+  entry: DailyDeepTalkEntry | undefined,
+  dateKey: string,
+  timeHHmm: string,
+) {
+  const snippet = entry?.question?.trim()
+    ? `“${buildPushSnippet(entry.question, 85)}”`
+    : 'Vào trả lời câu hỏi Deep Talk tối nay cùng nhau nhé!';
+  return {
+    title: `💬 Deep Talk lúc ${timeHHmm}`,
+    body: snippet,
+    tag: `deep-talk-reminder-${dateKey}`,
+  };
 }

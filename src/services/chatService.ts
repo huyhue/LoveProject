@@ -158,7 +158,13 @@ export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaU
     }
     if (card.kind === 'minigame' && card.minigame) {
       const gIcon =
-        card.minigame.game === 'coin' ? '🪙' : card.minigame.game === 'dice' ? '🎲' : '✌️';
+        card.minigame.game === 'coin'
+          ? '🪙'
+          : card.minigame.game === 'dice'
+            ? '🎲'
+            : card.minigame.game === 'quiz'
+              ? '🧠'
+              : '✌️';
       return `${gIcon} ${card.title}`;
     }
     if (card.kind === 'ai_gemini' && card.ai) {
