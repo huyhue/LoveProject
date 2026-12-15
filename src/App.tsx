@@ -14,6 +14,7 @@ import { MusicThemePanel } from './features/music-player/MusicThemePanel';
 import { SpaceAlbumModal } from './features/music-player/SpaceAlbumModal';
 import { PasscodeModal } from './features/settings/PasscodeModal';
 import { SettingsModal } from './features/settings/SettingsModal';
+import { ShareTargetModal } from './features/share/ShareTargetModal';
 import { DecisionWheelModal } from './features/wheel/DecisionWheelModal';
 import { resolveCoupleAtmosphere } from './services/moodAtmosphereService';
 
@@ -170,6 +171,7 @@ function LoveSpaceShell() {
         isOpen={activePanel === 'chat'}
         onClose={() => setActivePanel('none')}
       />
+      <ShareTargetModal />
       <PasscodeModal />
 
       {showNudgeBurst && (

@@ -1833,4 +1833,493 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     expect(container.textContent).toContain('Offline');
     expect(container.textContent).not.toContain('Lời nhắn bị rớt mạng giữa chừng');
   });
+
+  it('scans a dining receipt image with Gemini Vision JSON Schema and populates 50/50 split-bill MoMo card', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const compressor = await import('../services/imageCompressor');
+    const compressSpy = vi
+      .spyOn(compressor, 'compressImageFile')
+      .mockResolvedValue('data:image/jpeg;base64,ZmFrZVJlY2VpcHQ=');
+    const geminiMock = vi.mocked(repo.askGeminiChatDb);
+
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      const chatBtn = container.querySelector(
+        'button[aria-label="Mở trò chuyện riêng"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        chatBtn.click();
+      });
+      const drawerUnlockBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Mở khóa ngay',
+      );
+      expect(drawerUnlockBtn).toBeTruthy();
+      await act(async () => {
+        drawerUnlockBtn!.click();
+      });
+      for (const digit of ['0', '1', '2', '2']) {
+        const keyBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === digit,
+        );
+        await act(async () => {
+          keyBtn!.click();
+        });
+      }
+      const submitBtns = Array.from(container.querySelectorAll('button')).filter((b) =>
+        b.textContent?.includes('Mở khóa ngay'),
+      );
+      await act(async () => {
+        submitBtns[submitBtns.length - 1]!.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+
+      const cardMenuBtn = container.querySelector(
+        'button[aria-label="Mở thẻ kết nối couple"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        cardMenuBtn.click();
+      });
+
+      const momoMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('MoMo / Chia bill'),
+      );
+      await act(async () => {
+        momoMenuBtn!.click();
+      });
+
+      geminiMock.mockImplementationOnce(async () => ({
+        reply: JSON.stringify({
+          totalAmount: 640000,
+          merchantName: 'Kichi-Kichi',
+          summaryNote: 'Ăn lẩu Kichi-Kichi tối thứ 7',
+          itemsSummary: ['Lẩu Tomyum', 'Bò Mỹ', 'Nước ngọt'],
+          confidence: 'high',
+        }),
+        model: 'gemini-3.8-flash',
+      }));
+
+      const billInput = container.querySelector(
+        'input[aria-label="Chọn ảnh hóa đơn để Gemini AI đọc"]',
+      ) as HTMLInputElement;
+      expect(billInput).toBeTruthy();
+
+      const fakeReceipt = new File(['bill-bytes'], 'bill.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(billInput, 'files', { configurable: true, value: [fakeReceipt] });
+      await act(async () => {
+        billInput.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(container.querySelector('[data-testid="ai-receipt-scan-preview"]')).toBeTruthy();
+      expect(container.textContent).toContain('Kichi-Kichi');
+      expect(container.textContent).toContain('Chia đôi 50%: 320.000đ');
+
+      const amountInput = container.querySelector('#momo-amount-input') as HTMLInputElement;
+      expect(amountInput.value).toBe('640000');
+
+      const sendMomoBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Gửi thẻ Chia bill 50/50') && b.textContent?.includes('320.000đ'),
+      );
+      expect(sendMomoBtn).toBeTruthy();
+      await act(async () => {
+        sendMomoBtn!.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      expect(container.textContent).toContain('Ăn lẩu Kichi-Kichi tối thứ 7');
+      expect(container.textContent).toContain('320.000đ');
+    } finally {
+      compressSpy.mockRestore();
+    }
+  });
+
+  it('analyzes an attached memory photo with Gemini Vision to suggest title, emotion badge, tag and story', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const compressor = await import('../services/imageCompressor');
+    const compressSpy = vi
+      .spyOn(compressor, 'compressImageFile')
+      .mockResolvedValue('data:image/jpeg;base64,ZmFrZU1lbW9yeQ==');
+    const geminiMock = vi.mocked(repo.askGeminiChatDb);
+
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa viết'),
+      );
+      await act(async () => {
+        unlockBtn!.click();
+      });
+      for (const digit of ['0', '1', '2', '2']) {
+        const keyBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === digit,
+        );
+        await act(async () => {
+          keyBtn!.click();
+        });
+      }
+      const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa ngay'),
+      );
+      await act(async () => {
+        submitUnlockBtn!.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+
+      const memNavBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Kỷ niệm yêu'),
+      );
+      await act(async () => {
+        memNavBtn!.click();
+      });
+
+      const addMemBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Thêm khoảnh khắc'),
+      );
+      expect(addMemBtn).toBeTruthy();
+      await act(async () => {
+        addMemBtn!.click();
+      });
+
+      const memFileInput = container.querySelector('input[type="file"][multiple]') as HTMLInputElement;
+      expect(memFileInput).toBeTruthy();
+
+      const fakePhoto = new File(['photo-bytes'], 'memory.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(memFileInput, 'files', { configurable: true, value: [fakePhoto] });
+      await act(async () => {
+        memFileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      geminiMock.mockImplementationOnce(async () => ({
+        reply: JSON.stringify({
+          title: 'Hoàng hôn bên tách trà nóng',
+          tag: 'surprise',
+          moodLabel: 'Ấm áp & Bình yên',
+          story: 'Khoảnh khắc bình yên khi cả hai cùng ngắm nắng tắt cuối ngày.',
+        }),
+        model: 'gemini-3.8-flash',
+      }));
+
+      const aiSuggestBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Gemini gợi ý từ ảnh'),
+      );
+      expect(aiSuggestBtn).toBeTruthy();
+      await act(async () => {
+        aiSuggestBtn!.click();
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(container.querySelector('[data-testid="ai-memory-mood-badge"]')?.textContent).toContain(
+        'Ấm áp & Bình yên',
+      );
+      const titleInput = container.querySelector(
+        'input[placeholder="Tiêu đề kỷ niệm..."]',
+      ) as HTMLInputElement;
+      const storyInput = container.querySelector(
+        'textarea[placeholder="Kể lại câu chuyện hôm ấy..."]',
+      ) as HTMLTextAreaElement;
+      expect(titleInput.value).toBe('Hoàng hôn bên tách trà nóng');
+      expect(storyInput.value).toBe('Khoảnh khắc bình yên khi cả hai cùng ngắm nắng tắt cuối ngày.');
+
+      const saveMemBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Lưu kỷ niệm',
+      );
+      await act(async () => {
+        saveMemBtn!.click();
+      });
+
+      expect(container.textContent).toContain('Hoàng hôn bên tách trà nóng');
+    } finally {
+      compressSpy.mockRestore();
+    }
+  });
+
+  it('syncs App Badge with unread chat count and saves shared TikTok clip via PWA Share Target modal', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    const origSet = nav.setAppBadge;
+    const origClear = nav.clearAppBadge;
+    const setBadgeMock = vi.fn(async () => {});
+    const clearBadgeMock = vi.fn(async () => {});
+    nav.setAppBadge = setBadgeMock;
+    nav.clearAppBadge = clearBadgeMock;
+
+    const fetchChatSpy = vi.mocked(repo.fetchChatMessagesDb);
+    fetchChatSpy.mockResolvedValue([
+      {
+        id: 'unread-1',
+        sender: 'thanh_yen',
+        messageType: 'text',
+        content: 'Anh ơi ăn cơm chưa?',
+        createdAt: new Date(Date.now() - 10_000).toISOString(),
+      },
+      {
+        id: 'unread-2',
+        sender: 'thanh_yen',
+        messageType: 'text',
+        content: 'Lát đi dạo nha',
+        createdAt: new Date(Date.now() - 5_000).toISOString(),
+      },
+    ]);
+
+    window.history.replaceState(
+      {},
+      '',
+      '/?share-target=1&title=Clip+TikTok+hay&text=Xem+nha+https%3A%2F%2Fvt.tiktok.com%2FZSr999888%2F',
+    );
+
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      const shareModal = container.querySelector('[data-testid="share-target-modal"]');
+      expect(shareModal).toBeTruthy();
+      expect(shareModal?.textContent).toContain('TikTok Clip');
+      expect(shareModal?.textContent).toContain('https://vt.tiktok.com/ZSr999888/');
+
+      // Temporarily close Share modal, unlock on Home to verify App Badge = 2, then open Chat to clear badge
+      const closeShareBtn = container.querySelector(
+        'button[aria-label="Đóng cửa sổ"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        closeShareBtn.click();
+      });
+
+      const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa viết'),
+      );
+      await act(async () => {
+        unlockBtn!.click();
+      });
+      for (const digit of ['0', '1', '2', '2']) {
+        const keyBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === digit,
+        );
+        await act(async () => {
+          keyBtn!.click();
+        });
+      }
+      const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa ngay'),
+      );
+      await act(async () => {
+        submitUnlockBtn!.click();
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(container.textContent).toContain('Khóa lại');
+          expect(setBadgeMock).toHaveBeenCalledWith(2);
+        },
+        { timeout: 3000 },
+      );
+
+      // Open Chat Drawer -> marks partner messages read -> clears App Badge
+      const chatBtn = container.querySelector(
+        'button[aria-label="Mở trò chuyện riêng"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        chatBtn.click();
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(clearBadgeMock).toHaveBeenCalled();
+        },
+        { timeout: 3000 },
+      );
+
+      // Verify Share Target action works end-to-end when launching from share-target query
+      act(() => {
+        root.unmount();
+      });
+      window.history.replaceState(
+        {},
+        '',
+        '/?share-target=1&title=Clip+TikTok+hay&text=Xem+nha+https%3A%2F%2Fvt.tiktok.com%2FZSr999888%2F',
+      );
+      root = createRoot(container);
+      await act(async () => {
+        root.render(<App />);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      const saveShortBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Thêm vào TikTok & Shorts'),
+      );
+      expect(saveShortBtn).toBeTruthy();
+      await act(async () => {
+        saveShortBtn!.click();
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(container.textContent).toContain('Clip TikTok hay');
+        },
+        { timeout: 3000 },
+      );
+    } finally {
+      fetchChatSpy.mockResolvedValue([]);
+      window.history.replaceState({}, '', '/');
+      nav.setAppBadge = origSet;
+      nav.clearAppBadge = origClear;
+    }
+  });
+
+  it('enrolls WebAuthn biometric passkey in Settings and unlocks with 1 tap without typing PIN', async () => {
+    const { base64UrlEncode } = await import('../services/biometricAuthService');
+    const origPKC = (window as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    const origSecure = window.isSecureContext;
+
+    const fakeRawId = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
+    const createMock = vi.fn(async () => ({ id: 'bio-1', rawId: fakeRawId }));
+    const getMock = vi.fn(async (opts: CredentialRequestOptions) => {
+      const challengeBuf = (opts.publicKey?.challenge ?? new ArrayBuffer(0)) as ArrayBuffer;
+      const clientData = new TextEncoder().encode(
+        JSON.stringify({
+          type: 'webauthn.get',
+          challenge: base64UrlEncode(challengeBuf),
+          origin: window.location.origin,
+        }),
+      ).buffer;
+      const authBytes = new Uint8Array(37);
+      authBytes[32] = 0x05;
+      return {
+        id: 'bio-1',
+        rawId: fakeRawId,
+        response: {
+          clientDataJSON: clientData,
+          authenticatorData: authBytes.buffer,
+        },
+      };
+    });
+
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: { isUserVerifyingPlatformAuthenticatorAvailable: vi.fn(async () => true) },
+    });
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { create: createMock, get: getMock },
+    });
+
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa viết'),
+      );
+      await act(async () => {
+        unlockBtn!.click();
+      });
+      for (const digit of ['0', '1', '2', '2']) {
+        const keyBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === digit,
+        );
+        await act(async () => {
+          keyBtn!.click();
+        });
+      }
+      const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa ngay'),
+      );
+      await act(async () => {
+        submitUnlockBtn!.click();
+      });
+      await vi.waitFor(() => {
+        expect(container.textContent).toContain('Khóa lại');
+      });
+
+      // Open Settings and enroll biometric passkey
+      const settingsBtn = container.querySelector(
+        'button[aria-label="Cài đặt không gian"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        settingsBtn.click();
+      });
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-testid="enroll-biometric-button"]')).toBeTruthy();
+      });
+
+      const enrollBtn = container.querySelector(
+        '[data-testid="enroll-biometric-button"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        enrollBtn.click();
+      });
+
+      await vi.waitFor(() => {
+        expect(container.textContent).toContain('Đã bật (Gia Huy)');
+      });
+
+      const closeSettingsBtn = container.querySelector(
+        'button[aria-label="Đóng cửa sổ"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        closeSettingsBtn.click();
+      });
+
+      // Lock session, reopen PasscodeModal, and unlock with 1 biometric tap
+      const lockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Khóa lại'),
+      );
+      await act(async () => {
+        lockBtn!.click();
+      });
+      expect(container.textContent).toContain('Mở khóa viết');
+
+      const reopenUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Mở khóa viết'),
+      );
+      await act(async () => {
+        reopenUnlockBtn!.click();
+      });
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-testid="biometric-unlock-button"]')).toBeTruthy();
+      });
+
+      const bioUnlockBtn = container.querySelector(
+        '[data-testid="biometric-unlock-button"]',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        bioUnlockBtn.click();
+      });
+
+      await vi.waitFor(() => {
+        expect(container.textContent).toContain('Khóa lại');
+      });
+      expect(getMock).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, 'isSecureContext', { configurable: true, value: origSecure });
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: origPKC,
+      });
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: origCreds });
+    }
+  });
 });

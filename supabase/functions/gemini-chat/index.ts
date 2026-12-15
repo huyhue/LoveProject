@@ -23,6 +23,11 @@ interface HistoryTurn {
   text: string;
 }
 
+interface InlineImageInput {
+  mimeType: string;
+  dataBase64: string;
+}
+
 interface GeminiChatRequest {
   spaceId: string;
   prompt: string;
@@ -30,7 +35,15 @@ interface GeminiChatRequest {
   partnerAName?: string;
   partnerBName?: string;
   history?: HistoryTurn[];
+  images?: InlineImageInput[];
+  responseMimeType?: "application/json" | "text/plain";
+  responseSchema?: Record<string, unknown>;
+  systemInstructionOverride?: string;
 }
+
+type GeminiPart =
+  | { text: string }
+  | { inline_data: { mime_type: string; data: string } };
 
 function getServiceKey(): string {
   const direct = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -93,7 +106,7 @@ async function callGeminiModel(
         "x-goog-api-key": apiKey,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(22000),
     },
   );
 }
@@ -265,14 +278,16 @@ Deno.serve(async (req: Request) => {
     const partnerB = body.partnerBName?.trim() || "Thanh Yên";
     const sender = body.senderName?.trim() || partnerA;
 
-    const systemText = [
-      `Bạn là trợ lý Gemini AI thân thiện bên trong phòng chat riêng của cặp đôi ${partnerA} và ${partnerB}.`,
-      `Người vừa hỏi bạn là ${sender}.`,
-      "Bạn có thể trả lời bất kỳ chủ đề nào (kiến thức chung, lập trình, du lịch, nấu ăn, phim ảnh, dịch thuật, lời khuyên, viết lời chúc, tâm sự...).",
-      "Trả lời bằng tiếng Việt tự nhiên (hoặc đúng ngôn ngữ người dùng hỏi), rõ ràng, súc tích và dễ đọc trên điện thoại.",
-    ].join(" ");
+    const systemText =
+      body.systemInstructionOverride?.trim() ||
+      [
+        `Bạn là trợ lý Gemini AI thân thiện bên trong phòng chat riêng của cặp đôi ${partnerA} và ${partnerB}.`,
+        `Người vừa hỏi bạn là ${sender}.`,
+        "Bạn có thể trả lời bất kỳ chủ đề nào (kiến thức chung, lập trình, du lịch, nấu ăn, phim ảnh, dịch thuật, lời khuyên, viết lời chúc, tâm sự...).",
+        "Trả lời bằng tiếng Việt tự nhiên (hoặc đúng ngôn ngữ người dùng hỏi), rõ ràng, súc tích và dễ đọc trên điện thoại.",
+      ].join(" ");
 
-    const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+    const contents: Array<{ role: "user" | "model"; parts: GeminiPart[] }> = [];
     const safeHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
     for (const turn of safeHistory) {
       if (!turn?.text?.trim()) continue;
@@ -283,19 +298,55 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const validImages: InlineImageInput[] = [];
+    if (Array.isArray(body.images)) {
+      for (const img of body.images.slice(0, 2)) {
+        const rawMime = typeof img?.mimeType === "string" ? img.mimeType.trim() : "";
+        const rawB64 = typeof img?.dataBase64 === "string" ? img.dataBase64.trim() : "";
+        const cleanB64 = rawB64.replace(/^data:[^;]+;base64,/i, "");
+        if (!rawMime.startsWith("image/") || !cleanB64) continue;
+        // ~2.5MB base64 guard per image
+        if (cleanB64.length > 3_500_000) continue;
+        validImages.push({ mimeType: rawMime, dataBase64: cleanB64 });
+      }
+    }
+
+    const userText =
+      validImages.length > 0 && body.responseMimeType === "application/json"
+        ? prompt
+        : `${sender} hỏi Gemini: ${prompt}`;
+
+    const currentParts: GeminiPart[] = [
+      { text: userText },
+      ...validImages.map((img) => ({
+        inline_data: {
+          mime_type: img.mimeType,
+          data: img.dataBase64,
+        },
+      })),
+    ];
+
     contents.push({
       role: "user",
-      parts: [{ text: `${sender} hỏi Gemini: ${prompt}` }],
+      parts: currentParts,
     });
+
+    const generationConfig: Record<string, unknown> = {
+      maxOutputTokens: 1600,
+    };
+    if (body.responseMimeType === "application/json") {
+      generationConfig.responseMimeType = "application/json";
+      if (body.responseSchema && typeof body.responseSchema === "object") {
+        generationConfig.responseSchema = body.responseSchema;
+      }
+    }
 
     const geminiPayload = {
       systemInstruction: {
         parts: [{ text: systemText }],
       },
       contents,
-      generationConfig: {
-        maxOutputTokens: 1200,
-      },
+      generationConfig,
     };
 
     const result = await callGeminiWithFallback(geminiApiKey, geminiPayload);

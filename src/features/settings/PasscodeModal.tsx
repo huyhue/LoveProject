@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Delete, Eye, Heart, Lock } from 'lucide-react';
+import { ArrowRight, Delete, Eye, Fingerprint, Heart, Loader2, Lock } from 'lucide-react';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
+import {
+  getBiometricLabel,
+  getStoredBiometricCredential,
+  isPlatformBiometricAvailable,
+  StoredBiometricCredential,
+} from '../../services/biometricAuthService';
 import { PersonaId } from '../../types/app';
 
 export function PasscodeModal() {
@@ -10,29 +16,68 @@ export function PasscodeModal() {
     closePasscodeModal,
     activePersona,
     unlockWithPasscode,
+    unlockWithBiometric,
   } = useAuthGate();
-  const { state, spaceId, showToast } = useLoveApp();
+  const { state, spaceId, getPartnerName, showToast } = useLoveApp();
 
   const [selectedPersona, setSelectedPersona] = useState<PersonaId>(activePersona);
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricCred, setBiometricCred] = useState<StoredBiometricCredential | null>(null);
 
   useEffect(() => {
     if (!isPasscodeModalOpen) {
       setPin('');
       setErrorMsg('');
+      setBiometricBusy(false);
       return;
     }
     setSelectedPersona(activePersona);
+    setBiometricCred(getStoredBiometricCredential(spaceId));
+
+    let active = true;
+    void isPlatformBiometricAvailable().then((avail) => {
+      if (active) {
+        setBiometricAvailable(avail);
+      }
+    });
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closePasscodeModal();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isPasscodeModalOpen, activePersona, closePasscodeModal]);
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isPasscodeModalOpen, activePersona, closePasscodeModal, spaceId]);
 
   if (!isPasscodeModalOpen) return null;
+
+  const biometricLabel = getBiometricLabel();
+
+  const handleBiometricUnlock = async () => {
+    if (biometricBusy || submitting) return;
+    setBiometricBusy(true);
+    setErrorMsg('');
+    try {
+      const result = await unlockWithBiometric(spaceId, state.profile.passcodeHash);
+      if (!result.ok) {
+        setErrorMsg(result.error);
+        setBiometricCred(getStoredBiometricCredential(spaceId));
+        return;
+      }
+      showToast(
+        `Đã mở khóa bằng ${biometricLabel} (${getPartnerName(result.persona)})!`,
+        'success',
+      );
+    } finally {
+      setBiometricBusy(false);
+    }
+  };
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -89,6 +134,38 @@ export function PasscodeModal() {
           Nhập mã bí mật chung để thêm lời nhắn, tick checklist, tải ảnh kỷ niệm hoặc chỉnh sửa cài đặt.
           Mỗi lần mở khóa sẽ giữ đăng nhập trong 7 ngày.
         </p>
+
+        {/* Biometric quick-unlock when enrolled on this phone/browser */}
+        {biometricAvailable && biometricCred && (
+          <div className="mt-4">
+            <button
+              type="button"
+              disabled={biometricBusy || submitting}
+              onClick={() => void handleBiometricUnlock()}
+              data-testid="biometric-unlock-button"
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-primary/45 bg-gradient-to-r from-primary/25 to-secondary/20 px-4 text-xs font-semibold text-tertiary shadow-[0_6px_22px_rgba(244,162,158,0.2)] transition hover:border-primary/70 hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
+            >
+              {biometricBusy ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <span>Đang xác thực {biometricLabel}...</span>
+                </>
+              ) : (
+                <>
+                  <Fingerprint className="h-4 w-4 text-primary" />
+                  <span>
+                    Mở nhanh bằng {biometricLabel} ({getPartnerName(biometricCred.persona)})
+                  </span>
+                </>
+              )}
+            </button>
+            <div className="mt-3 flex items-center gap-2 text-[10px] uppercase tracking-wider text-on-surface-variant/70">
+              <span className="h-px flex-1 bg-white/10" />
+              <span>hoặc nhập mã PIN</span>
+              <span className="h-px flex-1 bg-white/10" />
+            </div>
+          </div>
+        )}
 
         {/* Single-role selection for the login session */}
         <div className="mt-4">

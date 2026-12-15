@@ -42,6 +42,12 @@ import {
   buildPushSnippet,
   notifyPartnerDevices,
 } from '../services/pushNotificationService';
+import {
+  buildShareFromSearchParams,
+  consumePendingShareFromCache,
+  IncomingSharePayload,
+  syncAppBadge,
+} from '../services/pwaShareService';
 import { formatDisplayDate, getLocalDateKey } from '../services/dateCalculator';
 import {
   buildReminderPushPayload,
@@ -358,7 +364,9 @@ interface LoveAppContextValue {
     >,
   ) => void;
 
-  // Settings
+  // Settings & PWA Share Target
+  incomingShare: IncomingSharePayload | null;
+  dismissIncomingShare: () => void;
   updateProfile: (patch: { partnerAName: string; partnerBName: string; startDate: string }) => void;
   addCustomMilestone: (milestone: Omit<CustomMilestone, 'id'>) => void;
   deleteCustomMilestone: (id: string) => void;
@@ -644,13 +652,20 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
 
       const previousSnapshot = stateRef.current;
-      const next = updater(previousSnapshot);
+      const previewNext = updater(previousSnapshot);
       lastRollbackSnapshotRef.current = options?.localOnly ? null : previousSnapshot;
-      stateRef.current = next;
-      setState(next);
+      stateRef.current = previewNext;
 
-      const result = saveAppState(next);
-      const saveFailed = !result.ok && result.error === 'QUOTA_EXCEEDED';
+      let saveFailed = false;
+      setState((prev) => {
+        const next = updater(prev);
+        stateRef.current = next;
+        const result = saveAppState(next);
+        if (!result.ok && result.error === 'QUOTA_EXCEEDED') {
+          saveFailed = true;
+        }
+        return next;
+      });
 
       if (saveFailed) {
         showToast(
@@ -660,7 +675,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       } else if (successMessage) {
         showToast(successMessage, 'success');
       }
-      return next;
+      return previewNext;
     },
     [ensureOnlineForWrite, showToast],
   );
@@ -2123,6 +2138,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (!active || remoteMessages === null) return;
       setState((prev) => {
         const next: LoveAppState = { ...prev, chatMessages: remoteMessages };
+        stateRef.current = next;
         saveAppState(next);
         return next;
       });
@@ -2916,10 +2932,46 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const chatMessages = useMemo(() => state.chatMessages ?? [], [state.chatMessages]);
+  const [incomingShare, setIncomingShare] = useState<IncomingSharePayload | null>(null);
+  const dismissIncomingShare = useCallback(() => setIncomingShare(null), []);
+
+  useEffect(() => {
+    let active = true;
+    const searchPayload =
+      typeof window !== 'undefined' ? buildShareFromSearchParams(window.location.search) : null;
+
+    if (typeof window !== 'undefined' && window.location.search.includes('share-target')) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname || '/');
+      } catch {
+        // Ignore history API limits in sandboxed frames
+      }
+    }
+
+    if (searchPayload) {
+      setIncomingShare(searchPayload);
+    }
+
+    void consumePendingShareFromCache().then((cached) => {
+      if (!active || !cached) return;
+      setIncomingShare(cached);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const unreadChatCount = useMemo(
     () => (isUnlocked ? countUnreadChatMessages(chatMessages, activePersona) : 0),
     [activePersona, chatMessages, isUnlocked],
   );
+
+  useEffect(() => {
+    if (isUnlocked) {
+      void syncAppBadge(unreadChatCount);
+    }
+  }, [isUnlocked, unreadChatCount]);
 
   // Theme Customizer
   const effectiveTheme = previewTheme ?? state.theme;
@@ -3539,7 +3591,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         showToast('Không thể đổi mã bí mật (phiên xác thực không khớp).', 'error');
         return;
       }
-      updateSessionPasscodeHash(nextHash);
+      updateSessionPasscodeHash(nextHash, spaceId);
 
       persistLocalUpdate(
         (prev) => ({
@@ -3667,6 +3719,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         updatePaymentProfile,
         updateChatCustomization,
         updateThemeVisuals,
+        incomingShare,
+        dismissIncomingShare,
         updateProfile,
         addCustomMilestone,
         deleteCustomMilestone,

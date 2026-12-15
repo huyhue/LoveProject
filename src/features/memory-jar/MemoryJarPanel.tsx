@@ -7,6 +7,7 @@ import {
   Image,
   ImagePlus,
   List,
+  Loader2,
   Map as MapIcon,
   MapPin,
   Navigation,
@@ -21,6 +22,7 @@ import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
+import { analyzeMemoryPhotosWithGemini } from '../../services/geminiVisionService';
 import { compressImageFile } from '../../services/imageCompressor';
 import { buildGoogleMapsDirectionsUrl } from '../../services/mapService';
 import { LoveJarCategory, LoveJarSlip, MemoryItem, MemoryTag } from '../../types/app';
@@ -54,9 +56,11 @@ const DEFAULT_LOCATION: LocationValue = {
 };
 
 export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelProps) {
-  const { activePersona, requireWriteAccess } = useAuthGate();
+  const { activePersona, passcodeHash, requireWriteAccess } = useAuthGate();
   const {
     state,
+    spaceId,
+    syncStatus,
     getPartnerName,
     addMemory,
     updateMemory,
@@ -88,6 +92,8 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
   const [memPhotos, setMemPhotos] = useState<string[]>([]);
   const [memLocation, setMemLocation] = useState<LocationValue>(DEFAULT_LOCATION);
   const [compressingImg, setCompressingImg] = useState(false);
+  const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
+  const [aiMoodBadge, setAiMoodBadge] = useState<string | null>(null);
 
   const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -154,6 +160,50 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
     }
   };
 
+  const handleAnalyzeMemoryPhotos = async () => {
+    if (analyzingPhoto) return;
+    if (memPhotos.length === 0) {
+      showToast('Hãy đính kèm 1–2 ảnh kỷ niệm để Gemini phân tích nhé.', 'info');
+      memFileRef.current?.click();
+      return;
+    }
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      syncStatus === 'offline' ||
+      !spaceId ||
+      !passcodeHash
+    ) {
+      showToast('Cần kết nối Internet và mở khóa mã bí mật để nhờ Gemini gợi ý từ ảnh.', 'error');
+      return;
+    }
+
+    setAnalyzingPhoto(true);
+    try {
+      const suggestion = await analyzeMemoryPhotosWithGemini({
+        spaceId,
+        passcodeHash,
+        photoDataUrls: memPhotos,
+        senderName: getPartnerName(activePersona),
+        partnerAName: state.profile.partnerAName,
+        partnerBName: state.profile.partnerBName,
+        date: memDate,
+        placeName: memLocation.enabled ? memLocation.placeName : undefined,
+      });
+      setMemTitle(suggestion.title);
+      setMemTag(suggestion.tag);
+      setMemStory(suggestion.story);
+      setAiMoodBadge(suggestion.moodLabel);
+      showToast(`Gemini đã gợi ý tiêu đề, cảm xúc "${suggestion.moodLabel}" & câu chuyện!`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Chưa phân tích được ảnh lúc này, thử lại nhé.',
+        'error',
+      );
+    } finally {
+      setAnalyzingPhoto(false);
+    }
+  };
+
   const handleCreateMemory = (e: React.FormEvent) => {
     e.preventDefault();
     if (!memTitle.trim() || !memStory.trim()) {
@@ -188,6 +238,7 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
     setMemTitle('');
     setMemStory('');
     setMemPhotos([]);
+    setAiMoodBadge(null);
     setMemLocation(DEFAULT_LOCATION);
     setShowMemoryForm(false);
   };
@@ -331,6 +382,16 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
                   ))}
                 </div>
 
+                {aiMoodBadge && (
+                  <div
+                    data-testid="ai-memory-mood-badge"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/35 bg-violet-500/15 px-3 py-1 text-[11px] font-medium text-violet-100"
+                  >
+                    <Sparkles className="h-3 w-3 text-violet-300" />
+                    <span>Cảm xúc ảnh (AI): {aiMoodBadge}</span>
+                  </div>
+                )}
+
                 <textarea
                   rows={3}
                   value={memStory}
@@ -371,6 +432,24 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
                         </span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={analyzingPhoto || compressingImg}
+                      onClick={() => void handleAnalyzeMemoryPhotos()}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-violet-300/40 bg-violet-500/20 px-3.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-60"
+                    >
+                      {analyzingPhoto ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Gemini đang cảm nhận ảnh...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                          <span>Gemini gợi ý từ ảnh</span>
+                        </>
+                      )}
+                    </button>
                     {memPhotos.map((src, idx) => (
                       <div
                         key={idx}

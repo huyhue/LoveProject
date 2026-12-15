@@ -13,11 +13,33 @@ import {
   urlBase64ToUint8Array,
 } from '../pushNotificationService';
 import {
+  buildBrowserNotificationOptions,
   buildReminderPushPayload,
   describeReminderSchedule,
   isReminderDueAt,
   resolveInitialTargetDate,
 } from '../reminderService';
+import {
+  dataUrlToGeminiInlineImage,
+  parseMemoryVisionJson,
+  parseReceiptScanJson,
+} from '../geminiVisionService';
+import {
+  buildShareFromSearchParams,
+  classifySharedLink,
+  extractUrlFromShareText,
+  NavigatorWithBadge,
+  syncAppBadge,
+} from '../pwaShareService';
+import {
+  authenticateWithBiometricPasskey,
+  base64UrlEncode,
+  clearStoredBiometricCredential,
+  getStoredBiometricCredential,
+  registerBiometricPasskey,
+  updateStoredBiometricHash,
+  verifyAssertionData,
+} from '../biometricAuthService';
 import { buildGoogleMapsDirectionsUrl, formatCoordinates } from '../mapService';
 import {
   buildAlbumDownloadFilename,
@@ -1014,5 +1036,203 @@ describe('storageService & cryptoService', () => {
 
     const sameDay = calculateCountdownBreakdown('2026-12-14', new Date(2026, 11, 14, 9, 0, 0));
     expect(sameDay.isToday).toBe(true);
+  });
+
+  it('builds mobile notification options with colored icon and monochrome badge-96.png', () => {
+    const opts = buildBrowserNotificationOptions({
+      body: 'Tin nhắn mới',
+      tag: 'test-notif',
+    });
+    expect(String(opts.icon)).toContain('/icons/icon-192.png');
+    expect(String(opts.badge)).toContain('/icons/badge-96.png');
+    expect(opts.badge).not.toEqual(opts.icon);
+    expect(opts.body).toBe('Tin nhắn mới');
+    expect(opts.tag).toBe('test-notif');
+  });
+
+  it('parses Gemini Vision inline images and JSON Schema responses for receipts and memories', () => {
+    const img = dataUrlToGeminiInlineImage('data:image/webp;base64,QUJD RA==');
+    expect(img).toEqual({ mimeType: 'image/webp', dataBase64: 'QUJDRA==' });
+    expect(dataUrlToGeminiInlineImage('not-a-data-url')).toBeNull();
+
+    const receipt = parseReceiptScanJson(
+      '```json\n{"totalAmount": 640000, "merchantName": "Kichi-Kichi", "summaryNote": "Ăn lẩu Kichi-Kichi", "itemsSummary": ["Lẩu Thái", "Bò Mỹ"], "confidence": "high"}\n```',
+      'gemini-3.8-flash',
+    );
+    expect(receipt).toEqual({
+      totalAmount: 640000,
+      merchantName: 'Kichi-Kichi',
+      summaryNote: 'Ăn lẩu Kichi-Kichi',
+      itemsSummary: ['Lẩu Thái', 'Bò Mỹ'],
+      confidence: 'high',
+      model: 'gemini-3.8-flash',
+    });
+
+    expect(() =>
+      parseReceiptScanJson('{"totalAmount": 0, "merchantName": "", "summaryNote": "", "itemsSummary": [], "confidence": "low"}', 'gemini-3.8-flash'),
+    ).toThrow();
+
+    const memory = parseMemoryVisionJson(
+      JSON.stringify({
+        title: 'Buổi chiều Đà Lạt nắng nhẹ',
+        tag: 'milestone',
+        moodLabel: 'Ấm áp & Bình yên',
+        story: 'Hai đứa cùng ngồi uống trà nóng ngắm hoàng hôn rơi trên đồi.',
+      }),
+      'gemini-3.8-flash',
+    );
+    expect(memory).toEqual({
+      title: 'Buổi chiều Đà Lạt nắng nhẹ',
+      tag: 'milestone',
+      moodLabel: 'Ấm áp & Bình yên',
+      story: 'Hai đứa cùng ngồi uống trà nóng ngắm hoàng hôn rơi trên đồi.',
+      model: 'gemini-3.8-flash',
+    });
+  });
+
+  it('parses PWA Web Share Target payloads and updates navigator app badge cleanly', async () => {
+    expect(
+      extractUrlFromShareText('', 'Xem clip này dễ thương nè https://vt.tiktok.com/ZSr123456/ #couple'),
+    ).toBe('https://vt.tiktok.com/ZSr123456/');
+    expect(classifySharedLink('https://vt.tiktok.com/ZSr123456/')).toBe('tiktok_short');
+    expect(classifySharedLink('https://youtube.com/shorts/dQw4w9WgXcQ')).toBe('youtube_short');
+    expect(classifySharedLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('youtube_video');
+
+    const sharePayload = buildShareFromSearchParams(
+      '?share-target=1&title=Clip+t%E1%BB%91i+nay&text=https%3A%2F%2Fyoutube.com%2Fshorts%2FdQw4w9WgXcQ',
+    );
+    expect(sharePayload).toMatchObject({
+      title: 'Clip tối nay',
+      extractedUrl: 'https://youtube.com/shorts/dQw4w9WgXcQ',
+      linkKind: 'youtube_short',
+    });
+
+    const nav = navigator as NavigatorWithBadge;
+    const origSet = nav.setAppBadge;
+    const origClear = nav.clearAppBadge;
+    const setMock = vi.fn(async () => {});
+    const clearMock = vi.fn(async () => {});
+    nav.setAppBadge = setMock;
+    nav.clearAppBadge = clearMock;
+
+    try {
+      expect(await syncAppBadge(4)).toBe(true);
+      expect(setMock).toHaveBeenCalledWith(4);
+      expect(await syncAppBadge(0)).toBe(true);
+      expect(clearMock).toHaveBeenCalledTimes(1);
+    } finally {
+      nav.setAppBadge = origSet;
+      nav.clearAppBadge = origClear;
+    }
+  });
+
+  it('registers, validates, updates, and authenticates WebAuthn biometric passkeys (iOS & Android)', async () => {
+    localStorage.clear();
+    const origPKC = (window as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+    const origCreds = navigator.credentials;
+    const origSecure = window.isSecureContext;
+
+    const fakeRawId = new Uint8Array([11, 22, 33, 44, 55, 66]).buffer;
+    const createMock = vi.fn(async () => ({ id: 'cred-1', rawId: fakeRawId }));
+    const getMock = vi.fn(async (opts: CredentialRequestOptions) => {
+      const challengeBuf = (opts.publicKey?.challenge ?? new ArrayBuffer(0)) as ArrayBuffer;
+      const clientData = new TextEncoder().encode(
+        JSON.stringify({
+          type: 'webauthn.get',
+          challenge: base64UrlEncode(challengeBuf),
+          origin: window.location.origin,
+        }),
+      ).buffer;
+      const authBytes = new Uint8Array(37);
+      authBytes[32] = 0x05; // UP (0x01) + UV (0x04)
+      return {
+        id: 'cred-1',
+        rawId: fakeRawId,
+        response: {
+          clientDataJSON: clientData,
+          authenticatorData: authBytes.buffer,
+        },
+      };
+    });
+
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: { isUserVerifyingPlatformAuthenticatorAvailable: vi.fn(async () => true) },
+    });
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { create: createMock, get: getMock },
+    });
+
+    try {
+      const enrolled = await registerBiometricPasskey({
+        spaceId: 'sp-1',
+        persona: 'thanh_yen',
+        personaName: 'Thanh Yên',
+        passcodeHash: 'hash-old',
+      });
+
+      expect(enrolled.persona).toBe('thanh_yen');
+      expect(enrolled.credentialId).toBe(base64UrlEncode(fakeRawId));
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publicKey: expect.objectContaining({
+            authenticatorSelection: expect.objectContaining({
+              authenticatorAttachment: 'platform',
+              userVerification: 'required',
+            }),
+          }),
+        }),
+      );
+
+      updateStoredBiometricHash('sp-1', 'hash-new');
+      expect(getStoredBiometricCredential('sp-1')?.passcodeHash).toBe('hash-new');
+
+      const authResult = await authenticateWithBiometricPasskey('sp-1');
+      expect(authResult).toEqual({
+        credentialId: base64UrlEncode(fakeRawId),
+        persona: 'thanh_yen',
+        passcodeHash: 'hash-new',
+      });
+      expect(getMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publicKey: expect.objectContaining({
+            userVerification: 'required',
+            allowCredentials: [
+              expect.objectContaining({
+                type: 'public-key',
+                transports: ['internal'],
+              }),
+            ],
+          }),
+        }),
+      );
+
+      // Missing UV flag (flags = 0x01 instead of 0x05) must reject assertion
+      const badAuthBytes = new Uint8Array(37);
+      badAuthBytes[32] = 0x01;
+      expect(
+        verifyAssertionData({
+          assertion: {
+            clientDataJSON: new TextEncoder().encode(
+              JSON.stringify({ type: 'webauthn.get', challenge: 'abc' }),
+            ).buffer,
+            authenticatorData: badAuthBytes.buffer,
+          } as AuthenticatorAssertionResponse,
+          expectedChallengeB64: 'abc',
+        }),
+      ).toBe(false);
+
+      clearStoredBiometricCredential('sp-1');
+      expect(getStoredBiometricCredential('sp-1')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'isSecureContext', { configurable: true, value: origSecure });
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: origPKC,
+      });
+      Object.defineProperty(navigator, 'credentials', { configurable: true, value: origCreds });
+    }
   });
 });

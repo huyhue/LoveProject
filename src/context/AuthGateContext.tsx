@@ -1,4 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  authenticateWithBiometricPasskey,
+  clearStoredBiometricCredential,
+  updateStoredBiometricHash,
+} from '../services/biometricAuthService';
 import { hashPasscode, verifyPasscode } from '../services/cryptoService';
 import { verifyPasscodeOnSupabase } from '../services/supabaseRepository';
 import { PersonaId } from '../types/app';
@@ -28,7 +33,11 @@ interface AuthGateContextValue {
     persona?: PersonaId,
     spaceId?: string | null,
   ) => Promise<boolean>;
-  updateSessionPasscodeHash: (newHash: string) => void;
+  unlockWithBiometric: (
+    spaceId: string | null,
+    storedHash: string,
+  ) => Promise<{ ok: true; persona: PersonaId } | { ok: false; error: string }>;
+  updateSessionPasscodeHash: (newHash: string, spaceId?: string | null) => void;
   lock: () => void;
   requireWriteAccess: (action: () => void) => void;
 }
@@ -130,8 +139,9 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
   }, [expiresAt, isUnlocked, lock]);
 
   const updateSessionPasscodeHash = useCallback(
-    (newHash: string) => {
+    (newHash: string, spaceId?: string | null) => {
       setPasscodeHash(newHash);
+      updateStoredBiometricHash(spaceId, newHash);
       if (isUnlocked) {
         const nextExpiry = expiresAt && expiresAt > Date.now() ? expiresAt : Date.now() + AUTH_SESSION_TTL_MS;
         setExpiresAt(nextExpiry);
@@ -144,6 +154,28 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
       }
     },
     [activePersona, expiresAt, isUnlocked],
+  );
+
+  const commitUnlockedSession = useCallback(
+    (resolvedHash: string, nextPersona: PersonaId) => {
+      const nextExpiry = Date.now() + AUTH_SESSION_TTL_MS;
+      setIsUnlocked(true);
+      setPasscodeHash(resolvedHash);
+      setActivePersona(nextPersona);
+      setExpiresAt(nextExpiry);
+      writeAuthSession({
+        unlocked: true,
+        passcodeHash: resolvedHash,
+        persona: nextPersona,
+        expiresAt: nextExpiry,
+      });
+
+      setIsPasscodeModalOpen(false);
+      const pending = pendingActionRef.current;
+      pendingActionRef.current = null;
+      pending?.();
+    },
+    [],
   );
 
   const unlockWithPasscode = useCallback(
@@ -170,26 +202,52 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
       if (!valid) return false;
 
       const nextPersona = persona ?? activePersona;
-      const nextExpiry = Date.now() + AUTH_SESSION_TTL_MS;
-
-      setIsUnlocked(true);
-      setPasscodeHash(candidateHash);
-      setActivePersona(nextPersona);
-      setExpiresAt(nextExpiry);
-      writeAuthSession({
-        unlocked: true,
-        passcodeHash: candidateHash,
-        persona: nextPersona,
-        expiresAt: nextExpiry,
-      });
-
-      setIsPasscodeModalOpen(false);
-      const pending = pendingActionRef.current;
-      pendingActionRef.current = null;
-      pending?.();
+      commitUnlockedSession(candidateHash, nextPersona);
       return true;
     },
-    [activePersona],
+    [activePersona, commitUnlockedSession],
+  );
+
+  const unlockWithBiometric = useCallback(
+    async (
+      spaceId: string | null,
+      storedHash: string,
+    ): Promise<{ ok: true; persona: PersonaId } | { ok: false; error: string }> => {
+      try {
+        const result = await authenticateWithBiometricPasskey(spaceId);
+        let valid = false;
+
+        if (spaceId) {
+          try {
+            valid = await verifyPasscodeOnSupabase(spaceId, result.passcodeHash);
+          } catch {
+            valid = storedHash ? result.passcodeHash === storedHash : true;
+          }
+        } else {
+          valid = storedHash ? result.passcodeHash === storedHash : true;
+        }
+
+        if (!valid) {
+          clearStoredBiometricCredential(spaceId);
+          return {
+            ok: false,
+            error: 'Mã bí mật đã thay đổi trên thiết bị khác — vui lòng nhập PIN mới và đăng ký lại sinh trắc học.',
+          };
+        }
+
+        commitUnlockedSession(result.passcodeHash, result.persona);
+        return { ok: true, persona: result.persona };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Không thể mở khóa bằng sinh trắc học lúc này.',
+        };
+      }
+    },
+    [commitUnlockedSession],
   );
 
   const requireWriteAccess = useCallback(
@@ -214,6 +272,7 @@ export function AuthGateProvider({ children }: AuthGateProviderProps) {
         openPasscodeModal,
         closePasscodeModal,
         unlockWithPasscode,
+        unlockWithBiometric,
         updateSessionPasscodeHash,
         lock,
         requireWriteAccess,

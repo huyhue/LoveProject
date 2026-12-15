@@ -1884,6 +1884,11 @@ export interface GeminiHistoryTurn {
   text: string;
 }
 
+export interface GeminiInlineImageInput {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export async function askGeminiChatDb(
   spaceId: string,
   passcodeHash: string,
@@ -1893,6 +1898,10 @@ export async function askGeminiChatDb(
     partnerAName: string;
     partnerBName: string;
     history?: GeminiHistoryTurn[];
+    images?: GeminiInlineImageInput[];
+    responseMimeType?: 'application/json' | 'text/plain';
+    responseSchema?: Record<string, unknown>;
+    systemInstructionOverride?: string;
   },
 ): Promise<{ reply: string; model: string }> {
   const response = await fetch(`${SUPABASE_URL}/functions/v1/gemini-chat`, {
@@ -1909,6 +1918,12 @@ export async function askGeminiChatDb(
       partnerAName: params.partnerAName,
       partnerBName: params.partnerBName,
       history: params.history ?? [],
+      ...(params.images && params.images.length > 0 ? { images: params.images } : {}),
+      ...(params.responseMimeType ? { responseMimeType: params.responseMimeType } : {}),
+      ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
+      ...(params.systemInstructionOverride
+        ? { systemInstructionOverride: params.systemInstructionOverride }
+        : {}),
     }),
   });
 

@@ -123,6 +123,8 @@ Deno.serve(async (req: Request) => {
       body: payload.body,
       url: payload.url ?? "/",
       tag: payload.tag ?? "yeu-moi-ngay",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
     });
 
     let sent = 0;

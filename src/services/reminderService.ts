@@ -65,6 +65,29 @@ export function buildReminderPushPayload(reminder: LoveReminder, dateKey: string
   };
 }
 
+function resolveNotificationAssetUrl(assetPath: string): string {
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    window.location.origin !== 'null'
+  ) {
+    return `${window.location.origin}${assetPath}`;
+  }
+  return assetPath;
+}
+
+export function buildBrowserNotificationOptions(payload: {
+  body: string;
+  tag: string;
+}): NotificationOptions {
+  return {
+    body: payload.body,
+    icon: resolveNotificationAssetUrl('/icons/icon-192.png'),
+    badge: resolveNotificationAssetUrl('/icons/badge-96.png'),
+    tag: payload.tag,
+  };
+}
+
 export async function showBrowserNotification(payload: {
   title: string;
   body: string;
@@ -73,12 +96,7 @@ export async function showBrowserNotification(payload: {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
-  const options: NotificationOptions = {
-    body: payload.body,
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    tag: payload.tag,
-  };
+  const options = buildBrowserNotificationOptions(payload);
 
   try {
     if ('serviceWorker' in navigator) {

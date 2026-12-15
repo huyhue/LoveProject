@@ -98,7 +98,11 @@ async function sendWebPushToSpaceSubscriptions(params: {
     .select("id, space_id, endpoint, p256dh, auth")
     .eq("space_id", spaceId);
 
-  const payloadJson = JSON.stringify(payload);
+  const payloadJson = JSON.stringify({
+    ...payload,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge-96.png",
+  });
   const staleIds: string[] = [];
   let sent = 0;
 

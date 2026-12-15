@@ -4,6 +4,7 @@ import {
   Bell,
   Calendar,
   Cloud,
+  Fingerprint,
   Flag,
   HardDrive,
   Heart,
@@ -21,6 +22,14 @@ import { useLoveApp } from '../../context/LoveAppContext';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { formatStorageSize, getAlbumCloudinaryUsage } from '../../services/albumMediaService';
+import {
+  clearStoredBiometricCredential,
+  getBiometricLabel,
+  getStoredBiometricCredential,
+  isPlatformBiometricAvailable,
+  registerBiometricPasskey,
+  StoredBiometricCredential,
+} from '../../services/biometricAuthService';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
 import { compressImageFile } from '../../services/imageCompressor';
 import {
@@ -36,7 +45,7 @@ export interface SettingsModalProps {
 }
 
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
-  const { isUnlocked, activePersona, requireWriteAccess } = useAuthGate();
+  const { isUnlocked, activePersona, passcodeHash, requireWriteAccess } = useAuthGate();
   const {
     state,
     spaceId,
@@ -63,6 +72,21 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [bankAccountDraft, setBankAccountDraft] = useState('');
   const [bankAccountNameDraft, setBankAccountNameDraft] = useState('');
   const qrUploadRef = useRef<HTMLInputElement | null>(null);
+  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricCred, setBiometricCred] = useState<StoredBiometricCredential | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setBiometricCred(getStoredBiometricCredential(spaceId));
+    let active = true;
+    void isPlatformBiometricAvailable().then((avail) => {
+      if (active) setBiometricSupported(avail);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, spaceId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -636,6 +660,109 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   <span>{pushBusy ? 'Đang đăng ký...' : 'Bật thông báo trên thiết bị này'}</span>
                 </button>
               )}
+            </div>
+          )}
+        </div>
+
+        {/* 6. Biometric Passkey (WebAuthn: Face ID / Fingerprint) */}
+        <div className="glass-card space-y-3 rounded-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
+              <Fingerprint className="h-4 w-4 text-primary" />
+              Mở khóa sinh trắc học ({getBiometricLabel()})
+            </h3>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                biometricCred
+                  ? 'bg-mint-soft/15 text-mint-soft'
+                  : 'bg-white/10 text-on-surface-variant'
+              }`}
+            >
+              {!biometricSupported
+                ? 'Chưa hỗ trợ'
+                : biometricCred
+                  ? `Đã bật (${getPartnerName(biometricCred.persona)})`
+                  : 'Chưa bật'}
+            </span>
+          </div>
+
+          <p className="text-xs leading-relaxed text-on-surface-variant">
+            Mở khóa nhanh bằng Face ID / Touch ID trên iPhone hoặc Vân tay / Khuôn mặt trên Android thay cho nhập mã PIN 4–6 số. Dữ liệu sinh trắc học được bảo vệ trực tiếp trong phần cứng điện thoại.
+          </p>
+
+          {!biometricSupported ? (
+            <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-xs text-on-surface-variant">
+              Thiết bị/trình duyệt hiện tại chưa hỗ trợ WebAuthn sinh trắc học hoặc chưa chạy qua HTTPS.
+            </div>
+          ) : !isUnlocked ? (
+            <button
+              type="button"
+              onClick={() => requireWriteAccess(() => {})}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 text-xs font-semibold text-tertiary transition hover:bg-white/20"
+            >
+              <Fingerprint className="h-4 w-4 text-primary" />
+              <span>Mở khóa bằng PIN trước để thiết lập {getBiometricLabel()}</span>
+            </button>
+          ) : (
+            <div className="space-y-2.5">
+              {biometricCred && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-mint-soft/25 bg-mint-soft/10 px-3.5 py-2 text-xs text-tertiary">
+                  <span>
+                    Đang gắn với <strong>{getPartnerName(biometricCred.persona)}</strong> ({biometricCred.deviceLabel})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearStoredBiometricCredential(spaceId);
+                      setBiometricCred(null);
+                      showToast(`Đã tắt mở khóa ${getBiometricLabel()} trên thiết bị này.`, 'info');
+                    }}
+                    className="rounded-full border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20"
+                  >
+                    Tắt trên máy này
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={biometricBusy}
+                onClick={async () => {
+                  if (!passcodeHash || biometricBusy) return;
+                  setBiometricBusy(true);
+                  try {
+                    const created = await registerBiometricPasskey({
+                      spaceId,
+                      persona: activePersona,
+                      personaName: getPartnerName(activePersona),
+                      passcodeHash,
+                    });
+                    setBiometricCred(created);
+                    showToast(
+                      `Đã bật mở khóa ${getBiometricLabel()} cho ${getPartnerName(activePersona)}!`,
+                      'success',
+                    );
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : 'Không thể đăng ký sinh trắc học.',
+                      'error',
+                    );
+                  } finally {
+                    setBiometricBusy(false);
+                  }
+                }}
+                data-testid="enroll-biometric-button"
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-primary to-secondary px-4 text-xs font-semibold text-on-primary shadow-md transition hover:brightness-105 disabled:opacity-60"
+              >
+                <Fingerprint className="h-4 w-4" />
+                <span>
+                  {biometricBusy
+                    ? 'Đang chờ xác thực thiết bị...'
+                    : biometricCred
+                      ? `Đăng ký lại ${getBiometricLabel()} cho ${getPartnerName(activePersona)}`
+                      : `Bật mở khóa ${getBiometricLabel()} cho ${getPartnerName(activePersona)}`}
+                </span>
+              </button>
             </div>
           )}
         </div>

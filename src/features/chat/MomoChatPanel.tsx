@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { QrCode, Upload, Wallet, X } from 'lucide-react';
+import { Loader2, QrCode, ReceiptText, Sparkles, Upload, Wallet, X } from 'lucide-react';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
+import { ReceiptScanResult, scanReceiptWithGemini } from '../../services/geminiVisionService';
 import { compressImageFile } from '../../services/imageCompressor';
 import {
   computeSplitBillShare,
@@ -20,8 +21,9 @@ export interface MomoChatPanelProps {
 }
 
 export function MomoChatPanel({ onClose }: MomoChatPanelProps) {
-  const { activePersona } = useAuthGate();
-  const { state, getPartnerName, sendChatCard, updatePaymentProfile, showToast } = useLoveApp();
+  const { activePersona, passcodeHash } = useAuthGate();
+  const { state, spaceId, syncStatus, getPartnerName, sendChatCard, updatePaymentProfile, showToast } =
+    useLoveApp();
 
   const partnerPersona: PersonaId = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
   const [subTab, setSubTab] = useState<'compose' | 'setup'>('compose');
@@ -32,6 +34,11 @@ export function MomoChatPanel({ onClose }: MomoChatPanelProps) {
   const [amountInput, setAmountInput] = useState('100000');
   const [noteInput, setNoteInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [scanningBill, setScanningBill] = useState(false);
+  const [billScanResult, setBillScanResult] = useState<
+    (ReceiptScanResult & { previewUrl: string }) | null
+  >(null);
+  const billFileRef = useRef<HTMLInputElement | null>(null);
 
   // My payment profile setup state
   const existingMine = state.theme.paymentProfiles?.[activePersona];
@@ -69,6 +76,55 @@ export function MomoChatPanel({ onClose }: MomoChatPanelProps) {
       setQrImageUrl(compressed);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Không đọc được ảnh QR.', 'error');
+    }
+  };
+
+  const handleScanReceiptImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || scanningBill) return;
+
+    if (
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      syncStatus === 'offline' ||
+      !spaceId ||
+      !passcodeHash
+    ) {
+      showToast('Cần kết nối Internet và mở khóa mã bí mật để AI đọc hóa đơn.', 'error');
+      return;
+    }
+
+    setScanningBill(true);
+    try {
+      const compressed = await compressImageFile(file, {
+        maxDimension: 1280,
+        maxBytes: 420 * 1024,
+      });
+      const scanned = await scanReceiptWithGemini({
+        spaceId,
+        passcodeHash,
+        imageDataUrl: compressed,
+        senderName: getPartnerName(activePersona),
+        partnerAName: state.profile.partnerAName,
+        partnerBName: state.profile.partnerBName,
+      });
+
+      setMode('split_bill');
+      setRecipient(activePersona);
+      setAmountInput(String(scanned.totalAmount));
+      setNoteInput(scanned.summaryNote);
+      setBillScanResult({ ...scanned, previewUrl: compressed });
+      showToast(
+        `Gemini đã đọc hóa đơn ${formatVnd(scanned.totalAmount)} (chia đôi ${formatVnd(computeSplitBillShare(scanned.totalAmount))})!`,
+        'success',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Chưa đọc được hóa đơn từ ảnh, bạn thử ảnh rõ hơn nhé.',
+        'error',
+      );
+    } finally {
+      setScanningBill(false);
     }
   };
 
@@ -249,6 +305,85 @@ export function MomoChatPanel({ onClose }: MomoChatPanelProps) {
                 {opt.label}
               </button>
             ))}
+          </div>
+
+          {/* AI Receipt Scanner (Gemini Vision + JSON Schema) */}
+          <div className="rounded-xl border border-violet-300/30 bg-violet-500/10 p-2">
+            <input
+              ref={billFileRef}
+              type="file"
+              accept="image/*"
+              onChange={handleScanReceiptImage}
+              aria-label="Chọn ảnh hóa đơn để Gemini AI đọc"
+              className="hidden"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <ReceiptText className="h-4 w-4 shrink-0 text-violet-200" />
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-semibold text-violet-100">
+                    Quét ảnh hóa đơn đi ăn (AI)
+                  </p>
+                  <p className="truncate text-[10px] text-violet-200/75">
+                    Gemini tự đọc tổng tiền &amp; điền thẻ Chia bill 50/50
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={scanningBill}
+                onClick={() => billFileRef.current?.click()}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-violet-500/30 px-3 text-[11px] font-semibold text-violet-50 ring-1 ring-violet-300/40 transition hover:bg-violet-500/45 disabled:opacity-60"
+              >
+                {scanningBill ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>Đang đọc bill...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3 w-3" />
+                    <span>Quét bill</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {billScanResult && (
+              <div
+                data-testid="ai-receipt-scan-preview"
+                className="mt-2 flex items-start gap-2 rounded-lg border border-white/10 bg-black/35 p-2"
+              >
+                <img
+                  src={billScanResult.previewUrl}
+                  alt="Ảnh hóa đơn vừa quét"
+                  className="h-12 w-10 shrink-0 rounded object-cover"
+                />
+                <div className="min-w-0 flex-1 space-y-0.5 text-[10px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate font-semibold text-tertiary">
+                      {billScanResult.merchantName} · {formatVnd(billScanResult.totalAmount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBillScanResult(null)}
+                      aria-label="Ẩn chi tiết hóa đơn AI"
+                      className="text-on-surface-variant hover:text-tertiary"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {billScanResult.itemsSummary.length > 0 && (
+                    <p className="truncate text-on-surface-variant">
+                      Món: {billScanResult.itemsSummary.join(', ')}
+                    </p>
+                  )}
+                  <p className="text-violet-200/80">
+                    Độ tin cậy: {billScanResult.confidence === 'high' ? 'Cao' : billScanResult.confidence === 'medium' ? 'Trung bình' : 'Thấp (nên kiểm tra lại)'}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Recipient */}

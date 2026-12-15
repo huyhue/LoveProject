@@ -1,4 +1,5 @@
-const CACHE_NAME = 'ymn-pwa-v1';
+const CACHE_NAME = 'ymn-pwa-v3';
+const SHARE_CACHE_NAME = 'ymn-share-target-v1';
 
 const PRECACHE_URLS = [
   '/',
@@ -6,6 +7,8 @@ const PRECACHE_URLS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
+  '/icons/badge-96.png',
+  '/icons/badge.svg',
   '/icons/icon.svg',
   '/images/backgrounds/main.jpg',
   '/images/backgrounds/sunset.jpg',
@@ -31,7 +34,11 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))),
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME && key !== SHARE_CACHE_NAME)
+            .map((key) => caches.delete(key)),
+        ),
       )
       .then(() => self.clients.claim()),
   );
@@ -39,9 +46,66 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  const url = new URL(request.url);
+
+  // Intercept PWA Web Share Target POST submissions
+  if (
+    request.method === 'POST' &&
+    url.origin === self.location.origin &&
+    url.pathname === '/share-target'
+  ) {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await request.formData();
+          const title = String(formData.get('title') ?? '');
+          const text = String(formData.get('text') ?? '');
+          const sharedUrl = String(formData.get('url') ?? '');
+          const rawFiles = formData.getAll('media');
+          const shareCache = await caches.open(SHARE_CACHE_NAME);
+          const fileKeys = [];
+
+          for (let i = 0; i < rawFiles.length && fileKeys.length < 5; i += 1) {
+            const entry = rawFiles[i];
+            if (entry && typeof entry === 'object' && 'arrayBuffer' in entry) {
+              const key = `/__shared_file_${Date.now()}_${i}__`;
+              const safeName = encodeURIComponent(entry.name || `shared-${i}.jpg`);
+              await shareCache.put(
+                key,
+                new Response(entry, {
+                  headers: {
+                    'Content-Type': entry.type || 'application/octet-stream',
+                    'X-File-Name': safeName,
+                  },
+                }),
+              );
+              fileKeys.push(key);
+            }
+          }
+
+          await shareCache.put(
+            '/__shared_meta__',
+            new Response(
+              JSON.stringify({
+                title,
+                text,
+                url: sharedUrl,
+                fileKeys,
+              }),
+              { headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+          return Response.redirect('/?share-target=1', 303);
+        } catch {
+          return Response.redirect('/', 303);
+        }
+      })(),
+    );
+    return;
+  }
+
   if (request.method !== 'GET') return;
 
-  const url = new URL(request.url);
   // Only cache same-origin app assets; never cache Supabase or YouTube traffic
   if (url.origin !== self.location.origin) return;
 
@@ -89,6 +153,8 @@ self.addEventListener('push', (event) => {
     body: 'Có một điều ngọt ngào mới từ người thương.',
     url: '/',
     tag: 'yeu-moi-ngay-update',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
   };
 
   if (event.data) {
@@ -99,6 +165,8 @@ self.addEventListener('push', (event) => {
         body: parsed.body || payload.body,
         url: parsed.url || payload.url,
         tag: parsed.tag || payload.tag,
+        icon: parsed.icon || payload.icon,
+        badge: parsed.badge || payload.badge,
       };
     } catch {
       const text = event.data.text();
@@ -106,15 +174,28 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const iconUrl = new URL(payload.icon, self.location.origin).href;
+  const badgeUrl = new URL(payload.badge, self.location.origin).href;
+
+  const updateBadgePromise =
+    self.navigator && typeof self.navigator.setAppBadge === 'function'
+      ? self.navigator.setAppBadge().catch(() => {})
+      : Promise.resolve();
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url },
-    }),
+    Promise.all([
+      updateBadgePromise,
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: iconUrl,
+        badge: badgeUrl,
+        tag: payload.tag,
+        renotify: true,
+        vibrate: [120, 60, 120],
+        lang: 'vi',
+        data: { url: payload.url },
+      }),
+    ]),
   );
 });
 
