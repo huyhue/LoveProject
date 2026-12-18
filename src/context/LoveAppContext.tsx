@@ -27,7 +27,12 @@ import {
   findNextUpcomingDatePlan,
   pruneAndSortDatePlans,
 } from '../services/datePlannerService';
-import { formatVnd, MomoTransferStatus } from '../services/momoService';
+import {
+  formatVnd,
+  getExpenseCategoryMeta,
+  getExpenseSplitLabel,
+  sortAndPruneExpenses,
+} from '../services/expenseService';
 import { buildGoogleMapsDirectionsUrl } from '../services/mapService';
 import {
   buildMonthlyRecapFallbackSummary,
@@ -129,11 +134,13 @@ import {
   CareTemplateItem,
   ChatCustomizationConfig,
   ChatMessage,
-  CouplePaymentProfile,
+  CoupleExpenseEntry,
   CustomMilestone,
   DailyDeepTalkEntry,
   DatePlanItem,
   DeepTalkReminderConfig,
+  ExpenseCategory,
+  ExpenseSplitMode,
   LoveAppState,
   LoveJarCategory,
   LoveReminder,
@@ -337,8 +344,23 @@ interface LoveAppContextValue {
   toggleDatePlanStatus: (planId: string) => void;
   deleteDatePlan: (planId: string) => void;
   shareDatePlanToChat: (plan: DatePlanItem) => Promise<void>;
+  expenses: CoupleExpenseEntry[];
+  addExpense: (payload: {
+    title: string;
+    amount: number;
+    category: ExpenseCategory;
+    date: string;
+    paidBy: PersonaId;
+    splitMode: ExpenseSplitMode;
+    merchantName?: string;
+    itemsSummary?: string[];
+    note?: string;
+  }) => CoupleExpenseEntry | null;
+  toggleExpenseSettled: (expenseId: string) => void;
+  settleMonthlyExpenses: (monthKey: string) => void;
+  deleteExpense: (expenseId: string) => void;
+  sendExpenseToChat: (expense: CoupleExpenseEntry) => Promise<boolean>;
   sendChatCard: (card: ChatCardPayload) => Promise<boolean>;
-  updateMomoCardStatus: (messageId: string, status: MomoTransferStatus) => void;
   submitRpsChoice: (messageId: string, choice: RpsChoice) => void;
   launchCoupleQuizCard: (params: { topic: CoupleQuizTopic; stake?: string }) => Promise<boolean>;
   submitQuizAnswers: (messageId: string, picks: number[]) => void;
@@ -353,7 +375,6 @@ interface LoveAppContextValue {
   effectiveTheme: ThemeConfig;
   selectTheme: (themeId: ThemeId) => void;
   setCustomBackground: (imageBase64: string) => void;
-  updatePaymentProfile: (persona: PersonaId, profile: CouplePaymentProfile) => void;
   updateChatCustomization: (patch: ChatCustomizationConfig) => void;
   updateThemeVisuals: (
     patch: Partial<
@@ -2443,9 +2464,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             messagesByPersona: stats.messagesByPersona,
             newAlbumPhotos: stats.newAlbumPhotos,
             newAlbumVideos: stats.newAlbumVideos,
-            momoCount: stats.momoCount,
-            momoTotalAmount: stats.momoTotalAmount,
-            momoSplitAmount: stats.momoSplitAmount,
+            expenseCount: stats.expenseCount,
+            expenseTotalAmount: stats.expenseTotalAmount,
             memoriesCount: stats.memoriesCount,
             daysTogether: stats.daysTogether,
             summaryText,
@@ -2679,60 +2699,6 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       );
     },
     [activePersona, persistLocalUpdate, runRemoteMutation],
-  );
-
-  const updateMomoCardStatus = useCallback(
-    (messageId: string, nextStatus: MomoTransferStatus) => {
-      const target = (stateRef.current.chatMessages ?? []).find((m) => m.id === messageId);
-      if (!target) return;
-      const parsed = parseChatCardContent(target.content);
-      if (!parsed || parsed.kind !== 'momo' || !parsed.momo) return;
-
-      const updatedCard: ChatCardPayload = {
-        ...parsed,
-        momo: {
-          ...parsed.momo,
-          status: nextStatus,
-          updatedBy: activePersona,
-          updatedAt: new Date().toISOString(),
-        },
-      };
-      const nextContent = encodeChatCardContent(updatedCard);
-
-      if (
-        !persistLocalUpdate(
-          (prev) => ({
-            ...prev,
-            chatMessages: (prev.chatMessages ?? []).map((m) =>
-              m.id === messageId ? { ...m, content: nextContent } : m,
-            ),
-          }),
-          nextStatus === 'sent'
-            ? 'Đã đánh dấu đã chuyển MoMo!'
-            : 'Đã xác nhận đã nhận tiền ❤️',
-        )
-      ) {
-        return;
-      }
-      chatRealtimeRef.current
-        ?.sendMessageSync({ type: 'update_content', messageId, content: nextContent })
-        .catch(() => {});
-      runRemoteMutation((sid, hash) =>
-        updateChatMessageContentDb(sid, hash, messageId, nextContent),
-      );
-
-      if (!partnerInChat) {
-        pushToPartner({
-          title:
-            nextStatus === 'sent'
-              ? `${getPartnerName(activePersona)} đã chuyển ${formatVnd(parsed.momo.amount)}`
-              : `${getPartnerName(activePersona)} đã nhận ${formatVnd(parsed.momo.amount)} ❤️`,
-          body: buildPushSnippet(parsed.momo.note || parsed.title),
-          tag: 'love-chat-momo-status',
-        });
-      }
-    },
-    [activePersona, getPartnerName, partnerInChat, persistLocalUpdate, pushToPartner, runRemoteMutation],
   );
 
   const mutateMinigameMessage = useCallback(
@@ -3029,36 +2995,6 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
     },
     [isUnlocked, persistLocalUpdate, runRemoteMutation],
-  );
-
-  const updatePaymentProfile = useCallback(
-    (persona: PersonaId, profile: CouplePaymentProfile) => {
-      const cleaned: CouplePaymentProfile = {
-        momoLink: profile.momoLink?.trim() || undefined,
-        momoPhone: profile.momoPhone?.trim() || undefined,
-        qrImageUrl: profile.qrImageUrl?.trim() || undefined,
-        bankBin: profile.bankBin?.trim() || undefined,
-        bankAccount: profile.bankAccount?.replace(/\s+/g, '').trim() || undefined,
-        bankAccountName: profile.bankAccountName?.trim() || undefined,
-      };
-      const nextTheme: ThemeConfig = {
-        ...stateRef.current.theme,
-        paymentProfiles: {
-          ...(stateRef.current.theme.paymentProfiles ?? {}),
-          [persona]: cleaned,
-        },
-      };
-      persistLocalUpdate(
-        (prev) => ({ ...prev, theme: nextTheme }),
-        `Đã lưu thông tin nhận MoMo/QR của ${getPartnerName(persona)}!`,
-      );
-      runRemoteMutation((sid, hash) =>
-        updateThemeFieldsDb(sid, hash, {
-          paymentProfiles: { [persona]: cleaned },
-        }),
-      );
-    },
-    [getPartnerName, persistLocalUpdate, runRemoteMutation],
   );
 
   const updateChatCustomization = useCallback(
@@ -3518,6 +3454,139 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [sendChatMessage, showToast],
   );
 
+  // Couple Expense Manager
+  const expenses = useMemo(
+    () => sortAndPruneExpenses(state.theme.expenses ?? []),
+    [state.theme.expenses],
+  );
+
+  const commitExpenses = useCallback(
+    (updater: (cur: CoupleExpenseEntry[]) => CoupleExpenseEntry[], toastMessage?: string): boolean => {
+      const nextList = sortAndPruneExpenses(updater(stateRef.current.theme.expenses ?? []));
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            theme: {
+              ...prev.theme,
+              expenses: nextList,
+            },
+          }),
+          toastMessage,
+        )
+      ) {
+        return false;
+      }
+      runRemoteMutation((sid, hash) => updateThemeFieldsDb(sid, hash, { expenses: nextList }));
+      return true;
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const addExpense = useCallback(
+    (payload: {
+      title: string;
+      amount: number;
+      category: ExpenseCategory;
+      date: string;
+      paidBy: PersonaId;
+      splitMode: ExpenseSplitMode;
+      merchantName?: string;
+      itemsSummary?: string[];
+      note?: string;
+    }): CoupleExpenseEntry | null => {
+      const cleanTitle = payload.title.trim();
+      const cleanAmount = Math.round(payload.amount);
+      if (!cleanTitle || !Number.isFinite(cleanAmount) || cleanAmount <= 0 || !payload.date) {
+        return null;
+      }
+
+      const item: CoupleExpenseEntry = {
+        id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanTitle,
+        amount: cleanAmount,
+        category: payload.category,
+        date: payload.date,
+        paidBy: payload.paidBy,
+        splitMode: payload.splitMode,
+        merchantName: payload.merchantName?.trim() || undefined,
+        itemsSummary: payload.itemsSummary?.length ? payload.itemsSummary.slice(0, 5) : undefined,
+        note: payload.note?.trim() || undefined,
+        settled: payload.splitMode === 'personal',
+        createdBy: activePersona,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (!commitExpenses((cur) => [item, ...cur], `Đã lưu khoản chi ${formatVnd(cleanAmount)}!`)) {
+        return null;
+      }
+
+      pushToPartner({
+        title: `${getPartnerName(activePersona)} vừa ghi khoản chi ${formatVnd(cleanAmount)}`,
+        body: buildPushSnippet(`${cleanTitle} (${getExpenseSplitLabel(payload.splitMode)})`),
+        tag: `expense-${item.id}`,
+      });
+
+      return item;
+    },
+    [activePersona, commitExpenses, getPartnerName, pushToPartner],
+  );
+
+  const toggleExpenseSettled = useCallback(
+    (expenseId: string) => {
+      const target = (stateRef.current.theme.expenses ?? []).find((e) => e.id === expenseId);
+      if (!target) return;
+      const nextSettled = !target.settled;
+      commitExpenses(
+        (cur) => cur.map((item) => (item.id === expenseId ? { ...item, settled: nextSettled } : item)),
+        nextSettled ? 'Đã đánh dấu đã chốt khoản chi này!' : 'Đã mở lại trạng thái chưa chốt.',
+      );
+    },
+    [commitExpenses],
+  );
+
+  const settleMonthlyExpenses = useCallback(
+    (monthKey: string) => {
+      commitExpenses(
+        (cur) =>
+          cur.map((item) => (item.date.startsWith(monthKey) ? { ...item, settled: true } : item)),
+        `Đã chốt sổ toàn bộ chi tiêu tháng ${monthKey.slice(5)}/${monthKey.slice(0, 4)}!`,
+      );
+    },
+    [commitExpenses],
+  );
+
+  const deleteExpense = useCallback(
+    (expenseId: string) => {
+      commitExpenses((cur) => cur.filter((item) => item.id !== expenseId), 'Đã xóa khoản chi.');
+    },
+    [commitExpenses],
+  );
+
+  const sendExpenseToChat = useCallback(
+    async (expense: CoupleExpenseEntry): Promise<boolean> => {
+      const catMeta = getExpenseCategoryMeta(expense.category);
+      return await sendChatCard({
+        kind: 'expense',
+        title: `${catMeta.emoji} ${expense.title}`,
+        subtitle: `${getPartnerName(expense.paidBy)} trả · ${getExpenseSplitLabel(expense.splitMode)}`,
+        expense: {
+          expenseId: expense.id,
+          title: expense.title,
+          amount: expense.amount,
+          category: expense.category,
+          date: expense.date,
+          paidBy: expense.paidBy,
+          splitMode: expense.splitMode,
+          merchantName: expense.merchantName,
+          itemsSummary: expense.itemsSummary,
+          settled: expense.settled,
+        },
+      });
+    },
+    [getPartnerName, sendChatCard],
+  );
+
   // Settings & Backup
   const updateProfile = useCallback(
     (patch: { partnerAName: string; partnerBName: string; startDate: string }) => {
@@ -3702,8 +3771,13 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         toggleDatePlanStatus,
         deleteDatePlan,
         shareDatePlanToChat,
+        expenses,
+        addExpense,
+        toggleExpenseSettled,
+        settleMonthlyExpenses,
+        deleteExpense,
+        sendExpenseToChat,
         sendChatCard,
-        updateMomoCardStatus,
         submitRpsChoice,
         launchCoupleQuizCard,
         submitQuizAnswers,
@@ -3716,7 +3790,6 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         effectiveTheme,
         selectTheme,
         setCustomBackground,
-        updatePaymentProfile,
         updateChatCustomization,
         updateThemeVisuals,
         incomingShare,

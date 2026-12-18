@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarHeart, Loader2, Sparkles, X } from 'lucide-react';
 import { useLoveApp } from '../../context/LoveAppContext';
-import { formatVnd } from '../../services/momoService';
+import { formatVnd } from '../../services/expenseService';
 import {
   computeMonthlyRecap,
   formatMonthLabel,
@@ -25,11 +25,6 @@ export function RecapChatPanel({ onClose }: RecapChatPanelProps) {
     () => computeMonthlyRecap(state, selectedMonth, now),
     [now, selectedMonth, state],
   );
-
-  const momoAmount =
-    previewStats.momoSplitAmount > 0
-      ? previewStats.momoSplitAmount
-      : previewStats.momoTotalAmount;
 
   const handleGenerate = async () => {
     const sent = await sendMonthlyRecapToChat(selectedMonth);
@@ -88,9 +83,9 @@ export function RecapChatPanel({ onClose }: RecapChatPanelProps) {
         </div>
         <div>
           <p className="truncate text-xs font-bold tabular-nums text-tertiary">
-            {formatVnd(momoAmount)}
+            {formatVnd(previewStats.expenseTotalAmount)}
           </p>
-          <p className="text-[10px] text-on-surface-variant">MoMo đã chia</p>
+          <p className="text-[10px] text-on-surface-variant">Tổng chi tiêu</p>
         </div>
       </div>
 

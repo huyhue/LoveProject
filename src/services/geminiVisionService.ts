@@ -1,10 +1,11 @@
-import { MemoryTag } from '../types/app';
+import { ExpenseCategory, MemoryTag } from '../types/app';
 import { askGeminiChatDb, GeminiInlineImageInput } from './supabaseRepository';
 
 export interface ReceiptScanResult {
   totalAmount: number;
   merchantName: string;
   summaryNote: string;
+  category: ExpenseCategory;
   itemsSummary: string[];
   confidence: 'high' | 'medium' | 'low';
   model: string;
@@ -31,7 +32,12 @@ export const RECEIPT_RESPONSE_SCHEMA: Record<string, unknown> = {
     },
     summaryNote: {
       type: 'STRING',
-      description: 'Ghi chú ngắn gọn bằng tiếng Việt (tối đa 90 ký tự) dùng cho thẻ chia tiền MoMo, ví dụ: "Ăn lẩu Kichi-Kichi" hoặc "Cà phê Highlands".',
+      description: 'Tên khoản chi hoặc ghi chú ngắn gọn bằng tiếng Việt (tối đa 90 ký tự), ví dụ: "Ăn lẩu Kichi-Kichi" hoặc "Cà phê Highlands".',
+    },
+    category: {
+      type: 'STRING',
+      enum: ['food', 'date', 'travel', 'shopping', 'bills', 'other'],
+      description: 'Phân loại chi tiêu phù hợp nhất: food (ăn uống/cà phê/siêu thị thực phẩm), date (xem phim/hẹn hò/giải trí), travel (xe/xăng/du lịch/khách sạn), shopping (quần áo/mỹ phẩm/mua sắm), bills (điện nước/internet/hóa đơn sinh hoạt), other (khác).',
     },
     itemsSummary: {
       type: 'ARRAY',
@@ -44,7 +50,7 @@ export const RECEIPT_RESPONSE_SCHEMA: Record<string, unknown> = {
       description: 'Độ rõ nét và tin cậy khi đọc tổng tiền.',
     },
   },
-  required: ['totalAmount', 'merchantName', 'summaryNote', 'itemsSummary', 'confidence'],
+  required: ['totalAmount', 'merchantName', 'summaryNote', 'category', 'itemsSummary', 'confidence'],
 };
 
 export const MEMORY_RESPONSE_SCHEMA: Record<string, unknown> = {
@@ -103,10 +109,20 @@ export function parseReceiptScanJson(rawReply: string, model: string): ReceiptSc
 
   const merchantName = String(parsed.merchantName ?? '').trim();
   const rawSummary = String(parsed.summaryNote ?? '').trim();
-  const summaryNote = (rawSummary || (merchantName ? `Đi ăn tại ${merchantName}` : 'Chia bill đi ăn cùng nhau')).slice(
+  const summaryNote = (rawSummary || (merchantName ? `Chi tiêu tại ${merchantName}` : 'Khoản chi tiêu chung')).slice(
     0,
     120,
   );
+  const rawCategory = String(parsed.category ?? '').trim();
+  const category: ExpenseCategory =
+    rawCategory === 'food' ||
+    rawCategory === 'date' ||
+    rawCategory === 'travel' ||
+    rawCategory === 'shopping' ||
+    rawCategory === 'bills' ||
+    rawCategory === 'other'
+      ? rawCategory
+      : 'food';
   const itemsSummary = Array.isArray(parsed.itemsSummary)
     ? parsed.itemsSummary
         .map((item) => String(item ?? '').trim())
@@ -126,6 +142,7 @@ export function parseReceiptScanJson(rawReply: string, model: string): ReceiptSc
     totalAmount: numericAmount,
     merchantName: merchantName || 'Quán ăn / Hóa đơn',
     summaryNote,
+    category,
     itemsSummary,
     confidence,
     model,

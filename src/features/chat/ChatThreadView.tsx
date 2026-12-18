@@ -39,12 +39,16 @@ import {
   QUICK_LOVE_NUDGES,
   SuggestedReminderDraft,
 } from '../../services/chatService';
-import { formatVnd, summarizeMomoCards } from '../../services/momoService';
+import {
+  computeExpenseMonthlySummary,
+  formatVnd,
+} from '../../services/expenseService';
+import { getLocalMonthKey } from '../../services/recapService';
 import { ChatMessage } from '../../types/app';
 import { ChatCustomizePanel } from './ChatCustomizePanel';
 import { ChatMessageItem } from './ChatMessageItem';
+import { ExpenseChatPanel } from './ExpenseChatPanel';
 import { MiniGameLauncherPanel } from './MiniGameLauncherPanel';
-import { MomoChatPanel } from './MomoChatPanel';
 import { RecapChatPanel } from './RecapChatPanel';
 
 const INITIAL_VISIBLE_MESSAGES = 60;
@@ -71,8 +75,9 @@ function matchesSearchQuery(
     card.ai?.reply,
     card.recap?.summaryText,
     card.recap?.monthLabel,
-    card.momo?.note,
-    card.momo?.amount ? String(card.momo.amount) : undefined,
+    card.expense?.title,
+    card.expense?.merchantName,
+    card.expense?.amount ? String(card.expense.amount) : undefined,
   ];
   return haystacks.some((val) => val?.toLowerCase().includes(normalizedQuery));
 }
@@ -84,6 +89,8 @@ export function ChatThreadView({
   const { isUnlocked, activePersona, openPasscodeModal } = useAuthGate();
   const {
     state,
+    now,
+    expenses,
     watchParty,
     shortClips,
     shortFeedSync,
@@ -117,11 +124,11 @@ export function ChatThreadView({
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [showMoodPicker, setShowMoodPicker] = useState(false);
   const [showCardMenu, setShowCardMenu] = useState(false);
-  const [showMomoComposer, setShowMomoComposer] = useState(false);
+  const [showExpenseComposer, setShowExpenseComposer] = useState(false);
   const [showGameLauncher, setShowGameLauncher] = useState(false);
   const [showRecapPanel, setShowRecapPanel] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
-  const [showMomoSummary, setShowMomoSummary] = useState(false);
+  const [showExpenseSummary, setShowExpenseSummary] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_MESSAGES);
@@ -149,15 +156,10 @@ export function ChatThreadView({
     return map;
   }, [chatMessages]);
 
-  const momoSummary = useMemo(() => {
-    const cards = [];
-    for (const card of parsedCardById.values()) {
-      if (card?.kind === 'momo' && card.momo) {
-        cards.push(card.momo);
-      }
-    }
-    return summarizeMomoCards(cards);
-  }, [parsedCardById]);
+  const expenseSummary = useMemo(
+    () => computeExpenseMonthlySummary(expenses, getLocalMonthKey(now)),
+    [expenses, now],
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
@@ -623,14 +625,14 @@ export function ChatThreadView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {momoSummary.totalCount > 0 && (
+            {expenseSummary.count > 0 && (
               <button
                 type="button"
-                onClick={() => setShowMomoSummary((prev) => !prev)}
-                className="inline-flex items-center gap-1 rounded-full border border-[#d82d8b]/45 bg-[#d82d8b]/15 px-2.5 py-1 text-[11px] font-medium text-pink-200 transition hover:bg-[#d82d8b]/25"
+                onClick={() => setShowExpenseSummary((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-full border border-primary/45 bg-primary/15 px-2.5 py-1 text-[11px] font-medium text-tertiary transition hover:bg-primary/25"
               >
-                <Wallet className="h-3 w-3" />
-                <span>MoMo ({momoSummary.totalCount})</span>
+                <Wallet className="h-3 w-3 text-primary" />
+                <span>Chi tiêu ({expenseSummary.count})</span>
               </button>
             )}
 
@@ -767,23 +769,36 @@ export function ChatThreadView({
           </div>
         )}
 
-        {showMomoSummary && momoSummary.totalCount > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d82d8b]/35 bg-[#d82d8b]/10 px-3 py-2 text-[11px]">
+        {showExpenseSummary && expenseSummary.count > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2 text-[11px]">
             <div>
-              <span className="font-semibold text-pink-200">Tổng hợp MoMo trong chat:</span>{' '}
-              <span className="text-tertiary">
-                Đã nhận {formatVnd(momoSummary.receivedAmount)}
+              <span className="font-semibold text-primary">Chi tiêu tháng này:</span>{' '}
+              <span className="font-semibold text-tertiary">
+                {formatVnd(expenseSummary.totalSpent)}
               </span>
-              {momoSummary.pendingOrSentAmount > 0 && (
+              {expenseSummary.debtor && expenseSummary.creditor && expenseSummary.netOwedAmount > 0 ? (
                 <span className="text-on-surface-variant">
                   {' '}
-                  · Chờ xác nhận {formatVnd(momoSummary.pendingOrSentAmount)}
+                  · {displayNameFor(expenseSummary.debtor)} bù{' '}
+                  {displayNameFor(expenseSummary.creditor)}{' '}
+                  {formatVnd(expenseSummary.netOwedAmount)}
                 </span>
+              ) : (
+                <span className="text-mint-soft"> · Đang cân bằng ✨</span>
               )}
             </div>
-            <div className="text-[10px] text-on-surface-variant">
-              {displayNameFor('gia_huy')}: {formatVnd(momoSummary.receivedByPersona.gia_huy)} ·{' '}
-              {displayNameFor('thanh_yen')}: {formatVnd(momoSummary.receivedByPersona.thanh_yen)}
+            <div className="flex items-center gap-2 text-[10px] text-on-surface-variant">
+              <span>
+                {displayNameFor('gia_huy')}: {formatVnd(expenseSummary.paidByPersona.gia_huy)} ·{' '}
+                {displayNameFor('thanh_yen')}: {formatVnd(expenseSummary.paidByPersona.thanh_yen)}
+              </span>
+              <button
+                type="button"
+                onClick={() => openFeaturePanel('daily_care', 'expenses')}
+                className="rounded-full bg-white/15 px-2 py-0.5 font-semibold text-tertiary hover:bg-white/25"
+              >
+                Mở sổ
+              </button>
             </div>
           </div>
         )}
@@ -987,7 +1002,7 @@ export function ChatThreadView({
 
       {/* Bottom Panels & Composer */}
       <div className="space-y-2 border-t border-white/10 bg-black/25 p-2.5">
-        {showMomoComposer && <MomoChatPanel onClose={() => setShowMomoComposer(false)} />}
+        {showExpenseComposer && <ExpenseChatPanel onClose={() => setShowExpenseComposer(false)} />}
         {showGameLauncher && <MiniGameLauncherPanel onClose={() => setShowGameLauncher(false)} />}
         {showRecapPanel && <RecapChatPanel onClose={() => setShowRecapPanel(false)} />}
 
@@ -997,7 +1012,7 @@ export function ChatThreadView({
               type="button"
               onClick={() => {
                 setShowCardMenu(false);
-                setShowMomoComposer(false);
+                setShowExpenseComposer(false);
                 setShowGameLauncher(false);
                 setShowRecapPanel(true);
               }}
@@ -1012,18 +1027,18 @@ export function ChatThreadView({
                 setShowCardMenu(false);
                 setShowGameLauncher(false);
                 setShowRecapPanel(false);
-                setShowMomoComposer(true);
+                setShowExpenseComposer(true);
               }}
-              className="flex items-center gap-1.5 rounded-xl border border-[#d82d8b]/50 bg-[#d82d8b]/20 px-2.5 py-2 text-left text-[11px] font-semibold text-pink-100 transition hover:bg-[#d82d8b]/30"
+              className="flex items-center gap-1.5 rounded-xl border border-primary/50 bg-primary/20 px-2.5 py-2 text-left text-[11px] font-semibold text-tertiary transition hover:bg-primary/30"
             >
-              <Wallet className="h-3.5 w-3.5 shrink-0 text-pink-300" />
-              <span className="truncate">MoMo / Chia bill</span>
+              <Wallet className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="truncate">Ghi chi tiêu / Quét bill</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 setShowCardMenu(false);
-                setShowMomoComposer(false);
+                setShowExpenseComposer(false);
                 setShowRecapPanel(false);
                 setShowGameLauncher(true);
               }}

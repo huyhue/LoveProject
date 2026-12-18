@@ -941,7 +941,7 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     ).toBeNull();
   });
 
-  it('configures MoMo/VietQR wallet in Chat, sends a 50/50 split-bill MoMo card, and toggles QR preview', async () => {
+  it('records two-person shared expenses in Chi tiêu tab, balances split bills, settles, and shares card to Chat', async () => {
     await act(async () => {
       root.render(<App />);
     });
@@ -970,91 +970,83 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       await new Promise((r) => setTimeout(r, 20));
     });
 
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+
+    const expenseTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.trim().startsWith('Chi tiêu'),
+    );
+    expect(expenseTabBtn).toBeTruthy();
+    await act(async () => {
+      expenseTabBtn!.click();
+    });
+
+    expect(container.querySelector('[data-testid="expense-manager-tab"]')).toBeTruthy();
+
+    // Add 420.000đ 50/50 split expense paid by Gia Huy and check send-to-chat toggle
+    const titleInput = container.querySelector('input[aria-label="Tên khoản chi"]') as HTMLInputElement;
+    const amountInput = container.querySelector('#expense-amount-input') as HTMLInputElement;
+    const sendChatCheckbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(titleInput, 'Ăn lẩu tối thứ 7');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(amountInput, '420000');
+      amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Chia đôi 50%: 210.000đ / người');
+
+    await act(async () => {
+      sendChatCheckbox.click();
+    });
+
+    const saveExpenseBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lưu khoản chi (420.000đ)'),
+    );
+    expect(saveExpenseBtn).toBeTruthy();
+    await act(async () => {
+      saveExpenseBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const expenseItem = container.querySelector('[data-testid^="expense-item-"]');
+    expect(expenseItem).toBeTruthy();
+    expect(expenseItem?.textContent).toContain('Ăn lẩu tối thứ 7');
+    expect(expenseItem?.textContent).toContain('420.000đ');
+    expect(container.textContent).toContain('cần bù');
+    expect(container.textContent).toContain('210.000đ');
+
+    // Settle monthly expenses
+    const settleMonthBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Chốt sổ tháng này (1)'),
+    );
+    expect(settleMonthBtn).toBeTruthy();
+    await act(async () => {
+      settleMonthBtn!.click();
+    });
+    expect(container.textContent).toContain('Hai bạn đang cân bằng');
+
+    // Open Chat and verify shared expense card + header chip
+    const closeBtn = container.querySelector('button[aria-label="Đóng cửa sổ"]') as HTMLButtonElement;
+    await act(async () => {
+      closeBtn.click();
+    });
+
     const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
     await act(async () => {
       chatBtn.click();
     });
 
-    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
-    await act(async () => {
-      cardMenuBtn.click();
-    });
-
-    const momoMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('MoMo / Chia bill'),
-    );
-    expect(momoMenuBtn).toBeTruthy();
-    await act(async () => {
-      momoMenuBtn!.click();
-    });
-
-    // Setup Gia Huy wallet (MoMo link + VietQR bank)
-    const setupTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Ví của Gia Huy'),
-    );
-    await act(async () => {
-      setupTabBtn!.click();
-    });
-
-    const linkInput = container.querySelector('input[aria-label="Link nhận MoMo cá nhân"]') as HTMLInputElement;
-    const bankSelect = container.querySelector('select[aria-label="Ngân hàng VietQR"]') as HTMLSelectElement;
-    const acctInput = container.querySelector('input[aria-label="Số tài khoản VietQR"]') as HTMLInputElement;
-    await act(async () => {
-      const inputSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-      const selectSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
-      inputSetter?.call(linkInput, 'me.momo.vn/giahuy');
-      linkInput.dispatchEvent(new Event('input', { bubbles: true }));
-      selectSetter?.call(bankSelect, '970422');
-      bankSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      inputSetter?.call(acctInput, '0123456789');
-      acctInput.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    const saveWalletBtn = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Lưu ví MoMo',
-    );
-    await act(async () => {
-      saveWalletBtn!.click();
-    });
-
-    // Select Chia bill and enter 420000 -> splits to 210.000đ
-    const splitBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Chia bill'),
-    );
-    await act(async () => {
-      splitBtn!.click();
-    });
-
-    const amountInput = container.querySelector('#momo-amount-input') as HTMLInputElement;
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(amountInput, '420000');
-      amountInput.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(container.textContent).toContain('Chia đôi 50%: 210.000đ');
-
-    const sendMomoBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Gửi thẻ Chia bill 50/50'),
-    );
-    await act(async () => {
-      sendMomoBtn!.click();
-    });
-
-    expect(container.textContent).toContain('210.000đ');
-    expect(container.textContent).toContain('Tổng hóa đơn 420.000đ · Chia đôi 50%');
-    expect(container.textContent).toContain('Mở MoMo');
-    expect(container.textContent).toContain('MoMo (1)');
-
-    const viewQrBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Xem mã QR'),
-    );
-    expect(viewQrBtn).toBeTruthy();
-    await act(async () => {
-      viewQrBtn!.click();
-    });
-    const qrImg = container.querySelector('img[alt*="Mã QR nhận 210.000đ"]') as HTMLImageElement;
-    expect(qrImg).toBeTruthy();
-    expect(qrImg.src).toContain('amount=210000');
+    expect(container.textContent).toContain('Chi tiêu (1)');
+    expect(container.textContent).toContain('Ăn lẩu tối thứ 7');
+    expect(container.textContent).toContain('Đã chốt sổ');
   });
 
   it('launches couple RPS mini-game and customizes chat nicknames & bubble theme', async () => {
@@ -1378,7 +1370,7 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     expect(recapCard).toBeTruthy();
     expect(recapCard?.textContent).toContain('Tin nhắn');
     expect(recapCard?.textContent).toContain('Album mới');
-    expect(recapCard?.textContent).toContain('MoMo');
+    expect(recapCard?.textContent).toContain('Chi tiêu');
     expect(recapCard?.textContent).toContain('Gợi ý từ Gemini cho');
   });
 
@@ -1834,7 +1826,7 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     expect(container.textContent).not.toContain('Lời nhắn bị rớt mạng giữa chừng');
   });
 
-  it('scans a dining receipt image with Gemini Vision JSON Schema and populates 50/50 split-bill MoMo card', async () => {
+  it('scans a dining receipt image with Gemini Vision JSON Schema, saves expense and sends 50/50 split card to Chat', async () => {
     const repo = await import('../services/supabaseRepository');
     const compressor = await import('../services/imageCompressor');
     const compressSpy = vi
@@ -1885,11 +1877,12 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
         cardMenuBtn.click();
       });
 
-      const momoMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('MoMo / Chia bill'),
+      const expenseMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Ghi chi tiêu / Quét bill'),
       );
+      expect(expenseMenuBtn).toBeTruthy();
       await act(async () => {
-        momoMenuBtn!.click();
+        expenseMenuBtn!.click();
       });
 
       geminiMock.mockImplementationOnce(async () => ({
@@ -1897,6 +1890,7 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
           totalAmount: 640000,
           merchantName: 'Kichi-Kichi',
           summaryNote: 'Ăn lẩu Kichi-Kichi tối thứ 7',
+          category: 'food',
           itemsSummary: ['Lẩu Tomyum', 'Bò Mỹ', 'Nước ngọt'],
           confidence: 'high',
         }),
@@ -1917,24 +1911,25 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
 
       expect(container.querySelector('[data-testid="ai-receipt-scan-preview"]')).toBeTruthy();
       expect(container.textContent).toContain('Kichi-Kichi');
-      expect(container.textContent).toContain('Chia đôi 50%: 320.000đ');
+      expect(container.textContent).toContain('Chia đôi 50%: 320.000đ / người');
 
-      const amountInput = container.querySelector('#momo-amount-input') as HTMLInputElement;
+      const amountInput = container.querySelector('#expense-amount-input') as HTMLInputElement;
       expect(amountInput.value).toBe('640000');
 
-      const sendMomoBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Gửi thẻ Chia bill 50/50') && b.textContent?.includes('320.000đ'),
+      const saveExpenseChatBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Lưu sổ chi tiêu & Gửi vào Chat'),
       );
-      expect(sendMomoBtn).toBeTruthy();
+      expect(saveExpenseChatBtn).toBeTruthy();
       await act(async () => {
-        sendMomoBtn!.click();
+        saveExpenseChatBtn!.click();
       });
       await act(async () => {
         await new Promise((r) => setTimeout(r, 20));
       });
 
       expect(container.textContent).toContain('Ăn lẩu Kichi-Kichi tối thứ 7');
-      expect(container.textContent).toContain('320.000đ');
+      expect(container.textContent).toContain('640.000đ');
+      expect(container.textContent).toContain('Chi tiêu (1)');
     } finally {
       compressSpy.mockRestore();
     }

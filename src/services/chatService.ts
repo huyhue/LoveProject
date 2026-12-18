@@ -3,7 +3,7 @@ import { dataUrlToBlob, uploadToCloudinarySigned } from './albumMediaService';
 import { getLocalDateKey } from './dateCalculator';
 import { compressImageFile } from './imageCompressor';
 import { MiniGameCardData } from './chatGameService';
-import { formatVnd, MomoCardData } from './momoService';
+import { ExpenseChatCardData, formatVnd } from './expenseService';
 import { getCurrentTimeHHmm, resolveInitialTargetDate } from './reminderService';
 import { requestAlbumUploadUrlDb } from './supabaseRepository';
 
@@ -43,7 +43,7 @@ export type ChatCardKind =
   | 'short_feed'
   | 'love_jar'
   | 'wheel'
-  | 'momo'
+  | 'expense'
   | 'minigame'
   | 'ai_gemini'
   | 'monthly_recap';
@@ -62,9 +62,8 @@ export interface RecapCardData {
   messagesByPersona: Record<PersonaId, number>;
   newAlbumPhotos: number;
   newAlbumVideos: number;
-  momoCount: number;
-  momoTotalAmount: number;
-  momoSplitAmount: number;
+  expenseCount: number;
+  expenseTotalAmount: number;
   memoriesCount: number;
   daysTogether: number;
   summaryText: string;
@@ -79,7 +78,7 @@ export interface ChatCardPayload {
   subtitle: string;
   slipCategory?: LoveJarCategory;
   slipId?: string;
-  momo?: MomoCardData;
+  expense?: ExpenseChatCardData;
   minigame?: MiniGameCardData;
   ai?: GeminiCardData;
   recap?: RecapCardData;
@@ -90,7 +89,7 @@ const VALID_CARD_KINDS = new Set<ChatCardKind>([
   'short_feed',
   'love_jar',
   'wheel',
-  'momo',
+  'expense',
   'minigame',
   'ai_gemini',
   'monthly_recap',
@@ -101,7 +100,7 @@ const CARD_PREVIEW_ICONS: Record<ChatCardKind, string> = {
   short_feed: '📱',
   love_jar: '💌',
   wheel: '🎡',
-  momo: '💸',
+  expense: '🧾',
   minigame: '🎮',
   ai_gemini: '✨',
   monthly_recap: '📊',
@@ -140,7 +139,7 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
       subtitle: parsed.subtitle,
       slipCategory: parsed.slipCategory,
       slipId: parsed.slipId,
-      momo: parsed.momo,
+      expense: parsed.expense,
       minigame: parsed.minigame,
       ai: parsed.ai,
       recap: parsed.recap,
@@ -153,8 +152,8 @@ export function parseChatCardContent(content: string): ChatCardPayload | null {
 export function getChatMessagePreview(msg: Pick<ChatMessage, 'content' | 'mediaUrl'>): string {
   const card = parseChatCardContent(msg.content);
   if (card) {
-    if (card.kind === 'momo' && card.momo) {
-      return `💸 ${card.title} (${formatVnd(card.momo.amount)})`;
+    if (card.kind === 'expense' && card.expense) {
+      return `🧾 ${card.title} (${formatVnd(card.expense.amount)})`;
     }
     if (card.kind === 'minigame' && card.minigame) {
       const gIcon =

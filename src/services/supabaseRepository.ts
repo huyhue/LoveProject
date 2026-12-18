@@ -1976,14 +1976,6 @@ export async function updateThemeFieldsDb(
   await mutateSpaceJsonColumnDb<ThemeConfig>(spaceId, passcodeHash, 'theme_config', (cur) => ({
     ...cur,
     ...patch,
-    ...(patch.paymentProfiles
-      ? {
-          paymentProfiles: {
-            ...(cur.paymentProfiles ?? {}),
-            ...patch.paymentProfiles,
-          },
-        }
-      : {}),
     ...(patch.chatCustomization
       ? {
           chatCustomization: {

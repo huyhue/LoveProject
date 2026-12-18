@@ -26,7 +26,7 @@ import {
 import { ChatMessage, PersonaId } from '../../types/app';
 import { GeminiCardBubble } from './GeminiCardBubble';
 import { MiniGameCardBubble } from './MiniGameCardBubble';
-import { MomoCardBubble } from './MomoCardBubble';
+import { ExpenseCardBubble } from './ExpenseCardBubble';
 import { MonthlyRecapCardBubble } from './MonthlyRecapCardBubble';
 
 export function getCardVisualMeta(kind: ChatCardKind) {
@@ -59,12 +59,12 @@ export function getCardVisualMeta(kind: ChatCardKind) {
         icon: Dices,
         accentClass: 'border-secondary/45 bg-secondary/15 text-secondary',
       };
-    case 'momo':
+    case 'expense':
       return {
-        badge: 'MoMo Couple',
-        cta: 'Mở MoMo',
+        badge: 'Chi tiêu 2 người',
+        cta: 'Mở Sổ chi tiêu',
         icon: Wallet,
-        accentClass: 'border-[#d82d8b]/45 bg-[#d82d8b]/15 text-tertiary',
+        accentClass: 'border-primary/45 bg-primary/15 text-tertiary',
       };
     case 'minigame':
       return {
@@ -217,10 +217,10 @@ export const ChatMessageItem = memo(function ChatMessageItem({
                 recap={cardPayload.recap}
                 compact={compact}
               />
-            ) : cardPayload?.kind === 'momo' && cardPayload.momo ? (
-              <MomoCardBubble
+            ) : cardPayload?.kind === 'expense' && cardPayload.expense ? (
+              <ExpenseCardBubble
                 messageId={msg.id}
-                momo={cardPayload.momo}
+                expense={cardPayload.expense}
                 isMine={isMine}
               />
             ) : cardPayload?.kind === 'minigame' && cardPayload.minigame ? (

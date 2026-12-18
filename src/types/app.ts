@@ -182,13 +182,23 @@ export interface MusicConfig {
   };
 }
 
-export interface CouplePaymentProfile {
-  momoLink?: string;
-  momoPhone?: string;
-  qrImageUrl?: string;
-  bankBin?: string;
-  bankAccount?: string;
-  bankAccountName?: string;
+export type ExpenseCategory = 'food' | 'date' | 'travel' | 'shopping' | 'bills' | 'other';
+export type ExpenseSplitMode = 'split_50_50' | 'paid_for_partner' | 'personal';
+
+export interface CoupleExpenseEntry {
+  id: string;
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  date: string; // YYYY-MM-DD
+  paidBy: PersonaId;
+  splitMode: ExpenseSplitMode;
+  merchantName?: string;
+  itemsSummary?: string[];
+  note?: string;
+  settled?: boolean;
+  createdBy: PersonaId;
+  createdAt: string;
 }
 
 export type ChatBubbleThemeId = 'rose' | 'lavender' | 'ocean' | 'magenta' | 'amber';
@@ -253,7 +263,7 @@ export interface ThemeConfig {
   blurAmount: number;
   enableParticles: boolean;
   particleEffect?: AmbientEffectType;
-  paymentProfiles?: Partial<Record<PersonaId, CouplePaymentProfile>>;
+  expenses?: CoupleExpenseEntry[];
   chatCustomization?: ChatCustomizationConfig;
   deepTalkByDate?: Record<string, DailyDeepTalkEntry>;
   deepTalkReminder?: DeepTalkReminderConfig;

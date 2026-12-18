@@ -1,7 +1,7 @@
 import { CalendarHeart, Copy, Image, MessageCircle, Pin, Sparkles, Wallet } from 'lucide-react';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { RecapCardData } from '../../services/chatService';
-import { formatVnd } from '../../services/momoService';
+import { formatVnd } from '../../services/expenseService';
 
 export interface MonthlyRecapCardBubbleProps {
   readonly messageId: string;
@@ -19,15 +19,24 @@ export function MonthlyRecapCardBubble({
   const partnerAName = getPartnerName('gia_huy');
   const partnerBName = getPartnerName('thanh_yen');
   const totalAlbum = recap.newAlbumPhotos + recap.newAlbumVideos;
-  const momoDisplayAmount =
-    recap.momoSplitAmount > 0 ? recap.momoSplitAmount : recap.momoTotalAmount;
+  const legacyRecap = recap as RecapCardData & {
+    momoTotalAmount?: number;
+    momoSplitAmount?: number;
+    momoCount?: number;
+  };
+  const expenseDisplayAmount =
+    recap.expenseTotalAmount ??
+    (legacyRecap.momoSplitAmount && legacyRecap.momoSplitAmount > 0
+      ? legacyRecap.momoSplitAmount
+      : legacyRecap.momoTotalAmount ?? 0);
+  const expenseCount = recap.expenseCount ?? legacyRecap.momoCount ?? 0;
 
   const handleCopy = async () => {
     const fullText = [
       `📊 Recap ${recap.monthLabel} (${recap.daysTogether} ngày yêu)`,
       `💬 Tin nhắn: ${recap.totalMessages} (${partnerAName}: ${recap.messagesByPersona.gia_huy}, ${partnerBName}: ${recap.messagesByPersona.thanh_yen})`,
       `📸 Album mới: ${totalAlbum} (${recap.newAlbumPhotos} ảnh, ${recap.newAlbumVideos} video)`,
-      `💸 MoMo đã chia: ${formatVnd(momoDisplayAmount)} (${recap.momoCount} giao dịch)`,
+      `💳 Tổng chi tiêu: ${formatVnd(expenseDisplayAmount)} (${expenseCount} khoản chi)`,
       '',
       recap.summaryText,
     ].join('\n');
@@ -74,9 +83,9 @@ export function MonthlyRecapCardBubble({
         <div className="rounded-xl border border-white/10 bg-black/30 p-2">
           <Wallet className="mx-auto h-3.5 w-3.5 text-pink-300" />
           <p className="mt-1 truncate text-xs font-bold tabular-nums text-tertiary">
-            {formatVnd(momoDisplayAmount)}
+            {formatVnd(expenseDisplayAmount)}
           </p>
-          <p className="text-[10px] text-on-surface-variant">MoMo ({recap.momoCount})</p>
+          <p className="text-[10px] text-on-surface-variant">Chi tiêu ({expenseCount})</p>
         </div>
       </div>
 

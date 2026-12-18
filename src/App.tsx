@@ -136,6 +136,7 @@ function LoveSpaceShell() {
         initialTab={
           activeSubTab === 'reminders' ||
           activeSubTab === 'date_plan' ||
+          activeSubTab === 'expenses' ||
           activeSubTab === 'history' ||
           activeSubTab === 'deep_talk'
             ? activeSubTab

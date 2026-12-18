@@ -66,12 +66,11 @@ import {
   resolveRpsOutcome,
 } from '../chatGameService';
 import {
-  buildVietQrUrl,
+  computeExpenseMonthlySummary,
   computeSplitBillShare,
   formatVnd,
-  normalizeMomoLink,
-  summarizeMomoCards,
-} from '../momoService';
+  sortAndPruneExpenses,
+} from '../expenseService';
 import {
   countUnreadChatMessages,
   encodeChatCardContent,
@@ -596,44 +595,82 @@ describe('storageService & cryptoService', () => {
     expect(tomorrowDraft.targetDate).toBe('2026-12-07');
   });
 
-  it('normalizes MoMo links, computes 50/50 split bills, builds dynamic VietQR URLs, and summarizes transfers', () => {
-    expect(normalizeMomoLink('me.momo.vn/giahuy')).toBe('https://me.momo.vn/giahuy');
-    expect(normalizeMomoLink('https://me.momo.vn/thanhyen')).toBe('https://me.momo.vn/thanhyen');
-    expect(normalizeMomoLink('javascript:alert(1)')).toBe('');
-
+  it('computes 50/50 split bills, two-person expense balances, settled state, and category totals', () => {
     expect(computeSplitBillShare(420_000)).toBe(210_000);
     expect(formatVnd(210_000)).toBe('210.000đ');
 
-    const qr = buildVietQrUrl(
-      { bankBin: '970422', bankAccount: '0123456789', bankAccountName: 'GIA HUY' },
-      210_000,
-      'An lau',
-    );
-    expect(qr).toContain('https://img.vietqr.io/image/970422-0123456789-compact2.png');
-    expect(qr).toContain('amount=210000');
-    expect(qr).toContain('addInfo=An+lau');
-
-    const summary = summarizeMomoCards([
+    const sorted = sortAndPruneExpenses([
       {
-        mode: 'split_bill',
-        amount: 210_000,
-        totalBillAmount: 420_000,
-        recipient: 'gia_huy',
-        note: 'Ăn lẩu',
-        status: 'received',
+        id: 'e1',
+        title: 'Ăn lẩu tối',
+        amount: 420_000,
+        category: 'food',
+        date: '2026-12-06',
+        paidBy: 'gia_huy',
+        splitMode: 'split_50_50',
+        createdBy: 'gia_huy',
+        createdAt: '2026-12-06T20:00:00Z',
       },
       {
-        mode: 'lixi',
+        id: 'e2',
+        title: 'Mua trà sữa cho Thanh Yên',
         amount: 100_000,
-        recipient: 'thanh_yen',
-        note: 'Lì xì',
-        status: 'pending',
+        category: 'food',
+        date: '2026-12-07',
+        paidBy: 'thanh_yen',
+        splitMode: 'paid_for_partner',
+        createdBy: 'thanh_yen',
+        createdAt: '2026-12-07T15:00:00Z',
+      },
+      {
+        id: 'e3',
+        title: 'Mua vé xem phim (đã chốt)',
+        amount: 200_000,
+        category: 'date',
+        date: '2026-12-08',
+        paidBy: 'gia_huy',
+        splitMode: 'split_50_50',
+        settled: true,
+        createdBy: 'gia_huy',
+        createdAt: '2026-12-08T19:00:00Z',
+      },
+      {
+        id: 'e4',
+        title: 'Chi riêng ghi sổ chung',
+        amount: 150_000,
+        category: 'shopping',
+        date: '2026-12-09',
+        paidBy: 'gia_huy',
+        splitMode: 'personal',
+        createdBy: 'gia_huy',
+        createdAt: '2026-12-09T10:00:00Z',
+      },
+      {
+        id: 'e-prev',
+        title: 'Khoản tháng trước',
+        amount: 300_000,
+        category: 'bills',
+        date: '2026-11-28',
+        paidBy: 'gia_huy',
+        splitMode: 'split_50_50',
+        createdBy: 'gia_huy',
+        createdAt: '2026-11-28T10:00:00Z',
       },
     ]);
-    expect(summary.totalCount).toBe(2);
-    expect(summary.receivedAmount).toBe(210_000);
-    expect(summary.pendingOrSentAmount).toBe(100_000);
-    expect(summary.receivedByPersona.gia_huy).toBe(210_000);
+
+    expect(sorted[0].id).toBe('e4');
+
+    // e1: thanh_yen owes gia_huy 210k; e2: gia_huy owes thanh_yen 100k => net thanh_yen owes gia_huy 110k
+    // e3 is settled, e4 is personal, e-prev is Nov
+    const summary = computeExpenseMonthlySummary(sorted, '2026-12');
+    expect(summary.count).toBe(4);
+    expect(summary.totalSpent).toBe(870_000);
+    expect(summary.unsettledCount).toBe(2);
+    expect(summary.paidByPersona).toEqual({ gia_huy: 770_000, thanh_yen: 100_000 });
+    expect(summary.byCategory).toEqual({ food: 520_000, date: 200_000, shopping: 150_000 });
+    expect(summary.debtor).toBe('thanh_yen');
+    expect(summary.creditor).toBe('gia_huy');
+    expect(summary.netOwedAmount).toBe(110_000);
   });
 
   it('resolves RPS mini-game winners and chat nicknames/themes cleanly', () => {
@@ -680,19 +717,20 @@ describe('storageService & cryptoService', () => {
     expect(both.preset?.particleEffect).toBe(MOOD_ATMOSPHERE_MAP.hug.particleEffect);
   });
 
-  it('computes monthly recap stats for messages, album media, MoMo split bills, and Gemini prompt', () => {
+  it('computes monthly recap stats for messages, album media, shared expenses, and Gemini prompt', () => {
     const state = createSeedState();
-    const momoCardContent = encodeChatCardContent({
-      kind: 'momo',
-      title: 'Chia bill 50/50',
-      subtitle: 'Ăn lẩu tối',
-      momo: {
-        mode: 'split_bill',
-        amount: 220_000,
-        totalBillAmount: 440_000,
-        recipient: 'thanh_yen',
-        note: 'Ăn lẩu tối',
-        status: 'received',
+    const expenseCardContent = encodeChatCardContent({
+      kind: 'expense',
+      title: 'Chi tiêu · Ăn lẩu tối',
+      subtitle: 'Chia đôi 50/50 · 440.000đ',
+      expense: {
+        expenseId: 'exp-1',
+        title: 'Ăn lẩu tối',
+        amount: 440_000,
+        category: 'food',
+        date: '2026-12-06',
+        paidBy: 'thanh_yen',
+        splitMode: 'split_50_50',
       },
     });
     const aiCardContent = encodeChatCardContent({
@@ -701,6 +739,31 @@ describe('storageService & cryptoService', () => {
       subtitle: 'Trả lời test',
       ai: { prompt: 'test', reply: 'Trả lời test' },
     });
+
+    state.theme.expenses = [
+      {
+        id: 'exp-1',
+        title: 'Ăn lẩu tối',
+        amount: 440_000,
+        category: 'food',
+        date: '2026-12-06',
+        paidBy: 'thanh_yen',
+        splitMode: 'split_50_50',
+        createdBy: 'thanh_yen',
+        createdAt: '2026-12-06T19:00:00',
+      },
+      {
+        id: 'exp-old',
+        title: 'Cafe tháng trước',
+        amount: 90_000,
+        category: 'food',
+        date: '2026-11-15',
+        paidBy: 'gia_huy',
+        splitMode: 'split_50_50',
+        createdBy: 'gia_huy',
+        createdAt: '2026-11-15T10:00:00',
+      },
+    ];
 
     state.chatMessages = [
       {
@@ -714,7 +777,7 @@ describe('storageService & cryptoService', () => {
         id: 'm2',
         sender: 'thanh_yen',
         messageType: 'text',
-        content: momoCardContent,
+        content: expenseCardContent,
         createdAt: '2026-12-06T19:00:00',
       },
       {
@@ -760,9 +823,9 @@ describe('storageService & cryptoService', () => {
     expect(stats.messagesByPersona).toEqual({ gia_huy: 1, thanh_yen: 1 });
     expect(stats.newAlbumPhotos).toBe(1);
     expect(stats.newAlbumVideos).toBe(1);
-    expect(stats.momoCount).toBe(1);
-    expect(stats.momoSplitAmount).toBe(440_000);
-    expect(stats.momoReceivedAmount).toBe(220_000);
+    expect(stats.expenseCount).toBe(1);
+    expect(stats.expenseTotalAmount).toBe(440_000);
+    expect(stats.expenseByPersona).toEqual({ gia_huy: 0, thanh_yen: 440_000 });
 
     const prompt = buildMonthlyRecapGeminiPrompt(stats, {
       partnerAName: 'Gia Huy',
@@ -1056,13 +1119,14 @@ describe('storageService & cryptoService', () => {
     expect(dataUrlToGeminiInlineImage('not-a-data-url')).toBeNull();
 
     const receipt = parseReceiptScanJson(
-      '```json\n{"totalAmount": 640000, "merchantName": "Kichi-Kichi", "summaryNote": "Ăn lẩu Kichi-Kichi", "itemsSummary": ["Lẩu Thái", "Bò Mỹ"], "confidence": "high"}\n```',
+      '```json\n{"totalAmount": 640000, "merchantName": "Kichi-Kichi", "summaryNote": "Ăn lẩu Kichi-Kichi", "category": "food", "itemsSummary": ["Lẩu Thái", "Bò Mỹ"], "confidence": "high"}\n```',
       'gemini-3.8-flash',
     );
     expect(receipt).toEqual({
       totalAmount: 640000,
       merchantName: 'Kichi-Kichi',
       summaryNote: 'Ăn lẩu Kichi-Kichi',
+      category: 'food',
       itemsSummary: ['Lẩu Thái', 'Bò Mỹ'],
       confidence: 'high',
       model: 'gemini-3.8-flash',

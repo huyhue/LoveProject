@@ -1,6 +1,6 @@
 import { LoveAppState, PersonaId } from '../types/app';
 import { calculateDaysTogether, getLocalDateKey, parseDateKeyParts } from './dateCalculator';
-import { formatVnd } from './momoService';
+import { computeExpenseMonthlySummary, formatVnd } from './expenseService';
 
 export interface MonthlyRecapStats {
   readonly monthKey: string; // YYYY-MM
@@ -12,10 +12,9 @@ export interface MonthlyRecapStats {
   readonly newAlbumTotal: number;
   readonly newAlbumPhotos: number;
   readonly newAlbumVideos: number;
-  readonly momoCount: number;
-  readonly momoTotalAmount: number;
-  readonly momoSplitAmount: number;
-  readonly momoReceivedAmount: number;
+  readonly expenseCount: number;
+  readonly expenseTotalAmount: number;
+  readonly expenseByPersona: Record<PersonaId, number>;
   readonly memoriesCount: number;
   readonly memoryTitles: readonly string[];
   readonly dailyNotesCount: number;
@@ -62,61 +61,19 @@ export function computeMonthlyRecap(
     thanh_yen: 0,
   };
 
-  let momoCount = 0;
-  let momoTotalAmount = 0;
-  let momoSplitAmount = 0;
-  let momoReceivedAmount = 0;
-
   for (const msg of state.chatMessages ?? []) {
     if (toMonthKeySafe(msg.createdAt) !== monthKey) continue;
 
     let cardKind: string | null = null;
-    let momoCard:
-      | {
-          mode?: string;
-          amount?: number;
-          totalBillAmount?: number;
-          status?: string;
-        }
-      | null = null;
 
     if (msg.messageType === 'text' && msg.content.startsWith(CARD_PREFIX)) {
       try {
         const parsed = JSON.parse(msg.content.slice(CARD_PREFIX.length)) as {
           kind?: string;
-          momo?: {
-            mode?: string;
-            amount?: number;
-            totalBillAmount?: number;
-            status?: string;
-          };
         };
         cardKind = parsed.kind ?? null;
-        if (cardKind === 'momo' && parsed.momo) {
-          momoCard = parsed.momo;
-        }
       } catch {
         cardKind = null;
-      }
-    }
-
-    if (cardKind === 'momo' && momoCard) {
-      const amt = Number.isFinite(momoCard.amount) && (momoCard.amount ?? 0) > 0
-        ? Math.round(momoCard.amount!)
-        : 0;
-      const billAmt =
-        momoCard.mode === 'split_bill' &&
-        Number.isFinite(momoCard.totalBillAmount) &&
-        (momoCard.totalBillAmount ?? 0) > 0
-          ? Math.round(momoCard.totalBillAmount!)
-          : amt;
-      momoCount += 1;
-      momoTotalAmount += amt;
-      if (momoCard.mode === 'split_bill') {
-        momoSplitAmount += billAmt;
-      }
-      if (momoCard.status === 'received') {
-        momoReceivedAmount += amt;
       }
     }
 
@@ -154,6 +111,8 @@ export function computeMonthlyRecap(
     }
   }
 
+  const expenseSummary = computeExpenseMonthlySummary(state.theme.expenses ?? [], monthKey);
+
   return {
     monthKey,
     monthLabel: formatMonthLabel(monthKey),
@@ -164,10 +123,9 @@ export function computeMonthlyRecap(
     newAlbumTotal: newAlbumPhotos + newAlbumVideos,
     newAlbumPhotos,
     newAlbumVideos,
-    momoCount,
-    momoTotalAmount,
-    momoSplitAmount,
-    momoReceivedAmount,
+    expenseCount: expenseSummary.count,
+    expenseTotalAmount: expenseSummary.totalSpent,
+    expenseByPersona: expenseSummary.paidByPersona,
     memoriesCount: memoryTitles.length,
     memoryTitles,
     dailyNotesCount,
@@ -200,6 +158,10 @@ export function listAvailableRecapMonths(
     const mk = toMonthKeySafe(mem.date);
     if (mk && mk <= currentMonth) months.add(mk);
   }
+  for (const exp of state.theme.expenses ?? []) {
+    const mk = toMonthKeySafe(exp.date);
+    if (mk && mk <= currentMonth) months.add(mk);
+  }
 
   return Array.from(months).sort((a, b) => b.localeCompare(a)).slice(0, 12);
 }
@@ -219,12 +181,10 @@ export function buildMonthlyRecapGeminiPrompt(
   stats: MonthlyRecapStats,
   names: { partnerAName: string; partnerBName: string },
 ): string {
-  const momoDisplay =
-    stats.momoSplitAmount > 0
-      ? `${formatVnd(stats.momoSplitAmount)} chia bill (${stats.momoCount} giao dịch MoMo, tổng chuyển ${formatVnd(stats.momoTotalAmount)})`
-      : stats.momoTotalAmount > 0
-        ? `${formatVnd(stats.momoTotalAmount)} (${stats.momoCount} giao dịch MoMo)`
-        : '0đ (chưa phát sinh giao dịch MoMo)';
+  const expenseDisplay =
+    stats.expenseCount > 0
+      ? `${formatVnd(stats.expenseTotalAmount)} (${stats.expenseCount} khoản chi chung — ${names.partnerAName}: ${formatVnd(stats.expenseByPersona.gia_huy)}, ${names.partnerBName}: ${formatVnd(stats.expenseByPersona.thanh_yen)})`
+      : '0đ (chưa ghi khoản chi tiêu nào trong tháng)';
 
   const memoriesText =
     stats.memoryTitles.length > 0
@@ -236,7 +196,7 @@ export function buildMonthlyRecapGeminiPrompt(
     `Số liệu thực tế trong ${stats.monthLabel} (hiện đã bên nhau ${stats.daysTogether} ngày):`,
     `- Tổng tin nhắn hai bạn đã gửi: ${stats.totalMessages} tin (${names.partnerAName}: ${stats.messagesByPersona.gia_huy}, ${names.partnerBName}: ${stats.messagesByPersona.thanh_yen}; có ${stats.nudgeCount} lần Ping nhớ bạn).`,
     `- Album mới: ${stats.newAlbumTotal} mục (${stats.newAlbumPhotos} ảnh, ${stats.newAlbumVideos} video ngắn).`,
-    `- MoMo trong tháng: ${momoDisplay}.`,
+    `- Chi tiêu chung trong tháng: ${expenseDisplay}.`,
     `- Kỷ niệm & lời nhắn: ${stats.memoriesCount} kỷ niệm (${memoriesText}) và ${stats.dailyNotesCount} lời nhắn hằng ngày.`,
     'Hãy nhắc khéo các con số nổi bật một cách đáng yêu và gửi lời chúc cho tháng mới bên nhau.',
   ].join('\n');
@@ -246,15 +206,14 @@ export function buildMonthlyRecapFallbackSummary(
   stats: MonthlyRecapStats,
   names: { partnerAName: string; partnerBName: string },
 ): string {
-  const momoMoney = stats.momoSplitAmount > 0 ? stats.momoSplitAmount : stats.momoTotalAmount;
-  const momoPhrase =
-    stats.momoCount > 0
-      ? `cùng ${stats.momoCount} giao dịch MoMo (${formatVnd(momoMoney)})`
+  const expensePhrase =
+    stats.expenseCount > 0
+      ? `cùng ${stats.expenseCount} khoản chi chung (${formatVnd(stats.expenseTotalAmount)})`
       : 'nhiều khoảnh khắc giản dị';
   const albumPhrase =
     stats.newAlbumTotal > 0
       ? `${stats.newAlbumTotal} khoảnh khắc mới trong Album`
       : 'thêm nhiều kỷ niệm đáng nhớ';
 
-  return `${stats.monthLabel} đánh dấu chặng đường ${stats.daysTogether} ngày của ${names.partnerAName} và ${names.partnerBName} với ${stats.totalMessages} tin nhắn gửi trao nhau, ${albumPhrase} và ${momoPhrase}. Mong tháng mới hai bạn sẽ luôn dịu dàng, lắng nghe và giữ trọn vẹn những điều ngọt ngào mỗi ngày nhé!`;
+  return `${stats.monthLabel} đánh dấu chặng đường ${stats.daysTogether} ngày của ${names.partnerAName} và ${names.partnerBName} với ${stats.totalMessages} tin nhắn gửi trao nhau, ${albumPhrase} và ${expensePhrase}. Mong tháng mới hai bạn sẽ luôn dịu dàng, lắng nghe và giữ trọn vẹn những điều ngọt ngào mỗi ngày nhé!`;
 }

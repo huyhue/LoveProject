@@ -22,7 +22,7 @@ import {
   describeDatePlanCountdown,
 } from '../../services/datePlannerService';
 import { buildGoogleMapsDirectionsUrl } from '../../services/mapService';
-import { formatVnd } from '../../services/momoService';
+import { formatVnd } from '../../services/expenseService';
 import { LocationPickerField, LocationValue } from '../memory-jar/LocationPickerField';
 
 const DEFAULT_LOCATION: LocationValue = {

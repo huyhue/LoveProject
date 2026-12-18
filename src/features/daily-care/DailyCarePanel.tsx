@@ -13,12 +13,14 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { GlassModal } from '../../components/ui/GlassModal';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useLoveApp } from '../../context/LoveAppContext';
 import { formatDisplayDate } from '../../services/dateCalculator';
 import { CareTemplateItem, MoodTag } from '../../types/app';
+import { ExpenseManagerTab } from '../expenses/ExpenseManagerTab';
 import { RemindersTabContent } from '../reminders/RemindersPanel';
 import { DailyDeepTalkCard } from './DailyDeepTalkCard';
 import { DatePlannerTab } from './DatePlannerTab';
@@ -26,7 +28,7 @@ import { DatePlannerTab } from './DatePlannerTab';
 export interface DailyCarePanelProps {
   readonly isOpen: boolean;
   readonly onClose: () => void;
-  readonly initialTab?: 'today' | 'reminders' | 'date_plan' | 'history' | 'deep_talk';
+  readonly initialTab?: 'today' | 'reminders' | 'date_plan' | 'expenses' | 'history' | 'deep_talk';
 }
 
 const MOOD_OPTIONS: { id: MoodTag; label: string }[] = [
@@ -43,6 +45,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     state,
     todayKey,
     datePlans,
+    expenses,
     getPartnerName,
     addDailyNote,
     pinDailyNote,
@@ -53,7 +56,7 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
     updateCareTemplates,
   } = useLoveApp();
 
-  const [mode, setMode] = useState<'today' | 'reminders' | 'date_plan' | 'history'>(
+  const [mode, setMode] = useState<'today' | 'reminders' | 'date_plan' | 'expenses' | 'history'>(
     initialTab === 'deep_talk' ? 'today' : (initialTab ?? 'today'),
   );
   const [selectedHistoryDate, setSelectedHistoryDate] = useState<string>('');
@@ -178,6 +181,18 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
             </button>
             <button
               type="button"
+              onClick={() => setMode('expenses')}
+              className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3.5 sm:text-xs ${
+                mode === 'expenses'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-on-surface-variant hover:text-tertiary'
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>Chi tiêu{expenses.length > 0 ? ` (${expenses.length})` : ''}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setMode('history')}
               className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-3.5 sm:text-xs ${
                 mode === 'history' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:text-tertiary'
@@ -199,6 +214,8 @@ export function DailyCarePanel({ isOpen, onClose, initialTab }: DailyCarePanelPr
         <RemindersTabContent />
       ) : mode === 'date_plan' ? (
         <DatePlannerTab />
+      ) : mode === 'expenses' ? (
+        <ExpenseManagerTab />
       ) : mode === 'today' ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
