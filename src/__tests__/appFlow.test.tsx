@@ -260,14 +260,21 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     const jarTabBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Chiếc Lọ Love Jar',
     );
+    expect(jarTabBtn).toBeTruthy();
     await act(async () => {
       jarTabBtn!.click();
     });
 
-    const drawBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Rút ngẫu nhiên 1 mảnh giấy'),
+    let drawBtn: HTMLButtonElement | undefined;
+    await vi.waitFor(
+      () => {
+        drawBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Rút ngẫu nhiên 1 mảnh giấy'),
+        ) as HTMLButtonElement | undefined;
+        expect(drawBtn).toBeTruthy();
+      },
+      { timeout: 3000 },
     );
-    expect(drawBtn).toBeTruthy();
     await act(async () => {
       drawBtn!.click();
     });
@@ -514,20 +521,24 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     });
 
     await vi.waitFor(() => {
-      expect(
-        Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Xem phim'),
-        ),
-      ).toBeTruthy();
+      const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.trim() === 'Xem phim',
+      );
+      expect(btn).toBeTruthy();
     });
-    const movieTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Xem phim'),
+    const movieTabBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Xem phim',
     );
     await act(async () => {
       movieTabBtn!.click();
     });
 
-    expect(container.textContent).toContain('Rạp phim chung YouTube (Đồng bộ 2 máy)');
+    await vi.waitFor(
+      () => {
+        expect(container.textContent).toContain('Rạp phim chung YouTube (Đồng bộ 2 máy)');
+      },
+      { timeout: 3000 },
+    );
 
     const urlInput = container.querySelector(
       'input[placeholder*="Dán link phim/video YouTube"]',

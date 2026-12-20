@@ -1,0 +1,12 @@
+{
+  "name": "@yeu-moi-ngay/admin-api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.mjs && node --watch dist/index.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "node dist/index.mjs",
+    "test": "vitest run"
+  }
+}

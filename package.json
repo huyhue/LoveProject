@@ -3,11 +3,19 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
     "dev": "vite",
+    "dev:web": "vite",
+    "dev:api": "npm run dev --workspace=apps/admin-api",
+    "dev:all": "node scripts/dev-all.mjs",
     "build": "tsc --noEmit && vite build",
+    "build:api": "npm run build --workspace=apps/admin-api",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:api": "npm run test --workspace=apps/admin-api",
     "test:watch": "vitest"
   },
   "dependencies": {
