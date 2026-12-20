@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookHeart,
   Expand,
@@ -27,7 +27,10 @@ import { compressImageFile } from '../../services/imageCompressor';
 import { buildGoogleMapsDirectionsUrl } from '../../services/mapService';
 import { LoveJarCategory, LoveJarSlip, MemoryItem, MemoryTag } from '../../types/app';
 import { LocationPickerField, LocationValue } from './LocationPickerField';
-import { MemoryMapTab } from './MemoryMapTab';
+
+const LazyMemoryMapTab = lazy(() =>
+  import('./MemoryMapTab').then((m) => ({ default: m.MemoryMapTab })),
+);
 
 export interface MemoryJarPanelProps {
   readonly isOpen: boolean;
@@ -557,16 +560,24 @@ export function MemoryJarPanel({ isOpen, onClose, initialTab }: MemoryJarPanelPr
             </div>
 
             {memoryView === 'map' ? (
-              <MemoryMapTab
-                memories={filteredMemories}
-                initialSelectedId={focusedMapMemoryId}
-                onOpenLightbox={setLightboxImage}
-                onRequestEdit={startEditingMemory}
-                onRequestAddWithMap={() => {
-                  setMemLocation({ ...DEFAULT_LOCATION, enabled: true });
-                  setShowMemoryForm(true);
-                }}
-              />
+              <Suspense
+                fallback={
+                  <div className="glass-card rounded-card p-8 text-center text-xs text-on-surface-variant">
+                    Đang tải bản đồ kỷ niệm...
+                  </div>
+                }
+              >
+                <LazyMemoryMapTab
+                  memories={filteredMemories}
+                  initialSelectedId={focusedMapMemoryId}
+                  onOpenLightbox={setLightboxImage}
+                  onRequestEdit={startEditingMemory}
+                  onRequestAddWithMap={() => {
+                    setMemLocation({ ...DEFAULT_LOCATION, enabled: true });
+                    setShowMemoryForm(true);
+                  }}
+                />
+              </Suspense>
             ) : filteredMemories.length === 0 ? (
               <div className="glass-card rounded-card p-8 text-center text-sm text-on-surface-variant">
                 Chưa có khoảnh khắc nào trong mục này.

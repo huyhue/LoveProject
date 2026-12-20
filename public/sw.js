@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ymn-pwa-v3';
+const CACHE_NAME = 'ymn-pwa-v4';
 const SHARE_CACHE_NAME = 'ymn-share-target-v1';
 
 const PRECACHE_URLS = [

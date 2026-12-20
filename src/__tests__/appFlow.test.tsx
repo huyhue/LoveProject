@@ -43,6 +43,11 @@ vi.mock('../services/supabaseRepository', async () => {
     upsertPushSubscriptionDb: vi.fn(async () => {}),
     removePushSubscriptionDb: vi.fn(async () => {}),
     invokeSendPushDb: vi.fn(async () => ({ ok: true, totalTargets: 0, sent: 0, cleaned: 0 })),
+    invokeSendEmailDb: vi.fn(async () => ({ ok: true, sentCount: 2, provider: 'webhook' })),
+    invokeSendTelegramDb: vi.fn(async () => ({ ok: true, sentCount: 1 })),
+    discoverTelegramChatsDb: vi.fn(async () => [
+      { chatId: '777888999', label: 'Gia Huy @huy', type: 'private' },
+    ]),
     insertReminderDb: vi.fn(async () => {}),
     updateReminderDb: vi.fn(async () => {}),
     deleteReminderDb: vi.fn(async () => {}),
@@ -204,8 +209,10 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       dailyCareBtn!.click();
     });
 
+    await vi.waitFor(() => {
+      expect(container.querySelector('textarea')).toBeTruthy();
+    });
     const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
-    expect(textarea).toBeTruthy();
 
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -244,7 +251,9 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       jarDockBtn!.click();
     });
 
-    expect(container.textContent).toContain('Chuyến đi Đà Lạt đầu tiên');
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Chuyến đi Đà Lạt đầu tiên');
+    });
     expect(container.textContent).toContain('Đồi chè Cầu Đất, Đà Lạt');
     expect(container.textContent).toContain('Bản đồ (2)');
 
@@ -269,7 +278,9 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       settingsBtn.click();
     });
 
-    expect(container.textContent).toContain('Dung lượng trình duyệt đã dùng');
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Dung lượng trình duyệt đã dùng');
+    });
     expect(container.textContent).toContain('/ 4.5 MB');
     expect(container.textContent).toContain('Lưu lượng Album trên Cloudinary');
     expect(container.textContent).toContain('/ 25.0 GB');
@@ -319,10 +330,16 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       dailyCareDockBtn!.click();
     });
 
+    await vi.waitFor(() => {
+      expect(
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Nhắc nhở ('),
+        ),
+      ).toBeTruthy();
+    });
     const remindersSubTab = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Nhắc nhở ('),
     );
-    expect(remindersSubTab).toBeTruthy();
     await act(async () => {
       remindersSubTab!.click();
     });
@@ -417,7 +434,9 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       wheelPill!.click();
     });
 
-    expect(container.textContent).toContain('Vòng quay Hôm nay ăn gì / Đi đâu?');
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Vòng quay Hôm nay ăn gì / Đi đâu?');
+    });
     expect(container.textContent).toContain('Lẩu bò / Lẩu Thái nóng');
     expect(container.textContent).toContain('Bún đậu mắm tôm');
   });
@@ -436,10 +455,16 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       spaceBtn!.click();
     });
 
+    await vi.waitFor(() => {
+      expect(
+        Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Album',
+        ),
+      ).toBeTruthy();
+    });
     const albumTabBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Album',
     );
-    expect(albumTabBtn).toBeTruthy();
 
     await act(async () => {
       albumTabBtn!.click();
@@ -488,10 +513,16 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       musicWatchBtn!.click();
     });
 
+    await vi.waitFor(() => {
+      expect(
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Xem phim'),
+        ),
+      ).toBeTruthy();
+    });
     const movieTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Xem phim'),
     );
-    expect(movieTabBtn).toBeTruthy();
     await act(async () => {
       movieTabBtn!.click();
     });
@@ -547,7 +578,9 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     await act(async () => {
       chatBtn.click();
     });
-    expect(container.textContent).toContain('Trò chuyện riêng tư của hai bạn');
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Trò chuyện riêng tư của hai bạn');
+    });
 
     // Unlock via button inside Chat Drawer
     const drawerUnlockBtn = Array.from(container.querySelectorAll('button')).find(
@@ -747,10 +780,16 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       entertainBtn!.click();
     });
 
+    await vi.waitFor(() => {
+      expect(
+        Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('TikTok & Shorts'),
+        ),
+      ).toBeTruthy();
+    });
     const shortsTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('TikTok & Shorts'),
     );
-    expect(shortsTabBtn).toBeTruthy();
     await act(async () => {
       shortsTabBtn!.click();
     });
@@ -2083,8 +2122,10 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
         root.render(<App />);
       });
 
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-testid="share-target-modal"]')).toBeTruthy();
+      });
       const shareModal = container.querySelector('[data-testid="share-target-modal"]');
-      expect(shareModal).toBeTruthy();
       expect(shareModal?.textContent).toContain('TikTok Clip');
       expect(shareModal?.textContent).toContain('https://vt.tiktok.com/ZSr999888/');
 
@@ -2316,5 +2357,329 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       });
       Object.defineProperty(navigator, 'credentials', { configurable: true, value: origCreds });
     }
+  });
+
+  it('configures 2 partner emails in Settings and auto-emails on test, expense add/settle, and Monthly Recap', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const sendEmailMock = vi.mocked(repo.invokeSendEmailDb);
+    sendEmailMock.mockClear();
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    const settingsBtn = container.querySelector(
+      'button[aria-label="Cài đặt không gian"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      settingsBtn.click();
+    });
+
+    const emailSection = container.querySelector('[data-testid="email-settings-section"]');
+    expect(emailSection).toBeTruthy();
+    expect(emailSection?.querySelector('h3')?.textContent?.trim()).toBe('Email tự động');
+    expect(emailSection?.querySelectorAll('input[type="checkbox"]').length).toBe(0);
+
+    const emailAInput = container.querySelector('input[aria-label="Email của Gia Huy"]') as HTMLInputElement;
+    const emailBInput = container.querySelector('input[aria-label="Email của Thanh Yên"]') as HTMLInputElement;
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(emailAInput, 'giahuy@example.com');
+      emailAInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(emailBInput, 'thanhyen@example.com');
+      emailBInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const saveEmailBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lưu cài đặt Email'),
+    );
+    await act(async () => {
+      saveEmailBtn!.click();
+    });
+    expect(container.textContent).toContain('Đang bật (2 email)');
+
+    const testEmailBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi thử ngay'),
+    );
+    await act(async () => {
+      testEmailBtn!.click();
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock.mock.calls[0][1].eventType).toBe('test');
+    expect(sendEmailMock.mock.calls[0][1].recipients).toEqual([
+      { email: 'giahuy@example.com', name: 'Gia Huy' },
+      { email: 'thanhyen@example.com', name: 'Thanh Yên' },
+    ]);
+
+    const closeBtn = container.querySelector('button[aria-label="Đóng cửa sổ"]') as HTMLButtonElement;
+    await act(async () => {
+      closeBtn.click();
+    });
+
+    // Add + settle an expense -> triggers expense_added & expense_settled_month emails
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+    const expenseTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.trim().startsWith('Chi tiêu'),
+    );
+    await act(async () => {
+      expenseTabBtn!.click();
+    });
+
+    const titleInput = container.querySelector('input[aria-label="Tên khoản chi"]') as HTMLInputElement;
+    const amountInput = container.querySelector('#expense-amount-input') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(titleInput, 'Cà phê tối');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(amountInput, '180000');
+      amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const saveExpBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lưu khoản chi (180.000đ)'),
+    );
+    await act(async () => {
+      saveExpBtn!.click();
+    });
+    await vi.waitFor(() => {
+      expect(sendEmailMock).toHaveBeenCalledTimes(2);
+    });
+    expect(sendEmailMock.mock.calls[1][1].eventType).toBe('expense_added');
+    expect(sendEmailMock.mock.calls[1][1].subject).toContain('Cà phê tối');
+
+    const settleBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Chốt sổ tháng này (1)'),
+    );
+    await act(async () => {
+      settleBtn!.click();
+    });
+    await vi.waitFor(() => {
+      expect(sendEmailMock).toHaveBeenCalledTimes(3);
+    });
+    expect(sendEmailMock.mock.calls[2][1].eventType).toBe('expense_settled_month');
+
+    const closeCareBtn = container.querySelector('button[aria-label="Đóng cửa sổ"]') as HTMLButtonElement;
+    await act(async () => {
+      closeCareBtn.click();
+    });
+
+    // Generate Monthly Recap -> triggers monthly_recap email
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+    const recapMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Recap cuối tháng / Kỷ niệm'),
+    );
+    await act(async () => {
+      recapMenuBtn!.click();
+    });
+    const generateRecapBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhờ Gemini viết & gửi Recap'),
+    );
+    await act(async () => {
+      generateRecapBtn!.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(sendEmailMock).toHaveBeenCalledTimes(4);
+    });
+    expect(sendEmailMock.mock.calls[3][1].eventType).toBe('monthly_recap');
+    expect(sendEmailMock.mock.calls[3][1].recipients).toHaveLength(2);
+  });
+
+  it('discovers Telegram chat ID, saves Settings, and auto-sends Telegram on test, expense add/settle, and Monthly Recap', async () => {
+    const repo = await import('../services/supabaseRepository');
+    const sendTgMock = vi.mocked(repo.invokeSendTelegramDb);
+    const discoverTgMock = vi.mocked(repo.discoverTelegramChatsDb);
+    sendTgMock.mockClear();
+    discoverTgMock.mockClear();
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const unlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa viết'),
+    );
+    await act(async () => {
+      unlockBtn!.click();
+    });
+    for (const digit of ['0', '1', '2', '2']) {
+      const keyBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === digit,
+      );
+      await act(async () => {
+        keyBtn!.click();
+      });
+    }
+    const submitUnlockBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mở khóa ngay'),
+    );
+    await act(async () => {
+      submitUnlockBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+
+    const settingsBtn = container.querySelector(
+      'button[aria-label="Cài đặt không gian"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      settingsBtn.click();
+    });
+
+    const tgSection = container.querySelector('[data-testid="telegram-settings-section"]');
+    expect(tgSection).toBeTruthy();
+    expect(tgSection?.querySelector('h3')?.textContent?.trim()).toBe('Telegram tự động');
+    expect(tgSection?.querySelectorAll('input[type="checkbox"]').length).toBe(0);
+
+    const discoverBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tự lấy Chat ID'),
+    );
+    await act(async () => {
+      discoverBtn!.click();
+    });
+    await vi.waitFor(() => {
+      expect(discoverTgMock).toHaveBeenCalledTimes(1);
+    });
+
+    const chatIdInput = container.querySelector('input[aria-label="Telegram Chat ID"]') as HTMLInputElement;
+    expect(chatIdInput.value).toBe('777888999');
+
+    const saveTgBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lưu cài đặt Telegram'),
+    );
+    await act(async () => {
+      saveTgBtn!.click();
+    });
+    expect(container.textContent).toContain('Đang bật (1 chat)');
+
+    const testTgBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Gửi thử Telegram'),
+    );
+    await act(async () => {
+      testTgBtn!.click();
+    });
+    expect(sendTgMock).toHaveBeenCalledTimes(1);
+    expect(sendTgMock.mock.calls[0][1].eventType).toBe('test');
+    expect(sendTgMock.mock.calls[0][1].chatIds).toEqual(['777888999']);
+
+    const closeBtn = container.querySelector('button[aria-label="Đóng cửa sổ"]') as HTMLButtonElement;
+    await act(async () => {
+      closeBtn.click();
+    });
+
+    // Add + settle expense -> auto Telegram notifications
+    const dailyCareBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lời nhắn & Nhắc nhở'),
+    );
+    await act(async () => {
+      dailyCareBtn!.click();
+    });
+    const expenseTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.trim().startsWith('Chi tiêu'),
+    );
+    await act(async () => {
+      expenseTabBtn!.click();
+    });
+
+    const titleInput = container.querySelector('input[aria-label="Tên khoản chi"]') as HTMLInputElement;
+    const amountInput = container.querySelector('#expense-amount-input') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(titleInput, 'Trà sữa tối');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(amountInput, '120000');
+      amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const saveExpBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Lưu khoản chi (120.000đ)'),
+    );
+    await act(async () => {
+      saveExpBtn!.click();
+    });
+    await vi.waitFor(() => {
+      expect(sendTgMock).toHaveBeenCalledTimes(2);
+    });
+    expect(sendTgMock.mock.calls[1][1].eventType).toBe('expense_added');
+    expect(sendTgMock.mock.calls[1][1].text).toContain('Trà sữa tối');
+
+    const settleBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Chốt sổ tháng này (1)'),
+    );
+    await act(async () => {
+      settleBtn!.click();
+    });
+    await vi.waitFor(() => {
+      expect(sendTgMock).toHaveBeenCalledTimes(3);
+    });
+    expect(sendTgMock.mock.calls[2][1].eventType).toBe('expense_settled_month');
+
+    const closeCareBtn = container.querySelector('button[aria-label="Đóng cửa sổ"]') as HTMLButtonElement;
+    await act(async () => {
+      closeCareBtn.click();
+    });
+
+    // Send Monthly Recap -> auto Telegram notification
+    const chatBtn = container.querySelector('button[aria-label="Mở trò chuyện riêng"]') as HTMLButtonElement;
+    await act(async () => {
+      chatBtn.click();
+    });
+    const cardMenuBtn = container.querySelector('button[aria-label="Mở thẻ kết nối couple"]') as HTMLButtonElement;
+    await act(async () => {
+      cardMenuBtn.click();
+    });
+    const recapMenuBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Recap cuối tháng / Kỷ niệm'),
+    );
+    await act(async () => {
+      recapMenuBtn!.click();
+    });
+    const generateRecapBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nhờ Gemini viết & gửi Recap'),
+    );
+    await act(async () => {
+      generateRecapBtn!.click();
+    });
+    await vi.waitFor(() => {
+      expect(sendTgMock).toHaveBeenCalledTimes(4);
+    });
+    expect(sendTgMock.mock.calls[3][1].eventType).toBe('monthly_recap');
+    expect(sendTgMock.mock.calls[3][1].chatIds).toEqual(['777888999']);
   });
 });

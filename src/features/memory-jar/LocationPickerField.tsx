@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Crosshair, MapPin, Search } from 'lucide-react';
 import {
   formatCoordinates,
   PlaceSearchResult,
   searchPlacesNominatim,
 } from '../../services/mapService';
+
+const LeafletMapCanvas = lazy(() => import('./LeafletMapCanvas'));
 
 export interface LocationValue {
   enabled: boolean;
@@ -26,75 +26,8 @@ export function LocationPickerField({ value, onChange, onNotify }: LocationPicke
   const [results, setResults] = useState<PlaceSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.Marker | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
-
-  useEffect(() => {
-    if (!value.enabled) {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        markerRef.current = null;
-      }
-      return;
-    }
-
-    const container = mapContainerRef.current;
-    if (!container || mapRef.current) return;
-
-    const map = L.map(container, {
-      center: [value.lat, value.lng],
-      zoom: 12,
-      zoomControl: true,
-    });
-
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 19,
-    }).addTo(map);
-
-    const icon = L.divIcon({
-      className: 'draft-memory-pin',
-      html: '<div style="width:26px;height:26px;border-radius:9999px;background:#f4a29e;border:2px solid #fff8f2;box-shadow:0 0 0 5px rgba(244,162,158,0.28);display:flex;align-items:center;justify-content:center;color:#2d1214;font-size:13px;font-weight:700;">♥</div>',
-      iconSize: [26, 26],
-      iconAnchor: [13, 13],
-    });
-
-    const marker = L.marker([value.lat, value.lng], { icon }).addTo(map);
-    markerRef.current = marker;
-    mapRef.current = map;
-
-    map.on('click', (e: L.LeafletMouseEvent) => {
-      const current = valueRef.current;
-      onChange({
-        ...current,
-        lat: e.latlng.lat,
-        lng: e.latlng.lng,
-        placeName:
-          current.placeName.trim() ||
-          `Vị trí đã chọn (${formatCoordinates(e.latlng.lat, e.latlng.lng)})`,
-      });
-    });
-
-    const resizeTimer = window.setTimeout(() => {
-      map.invalidateSize();
-    }, 200);
-
-    return () => {
-      window.clearTimeout(resizeTimer);
-      map.remove();
-      mapRef.current = null;
-      markerRef.current = null;
-    };
-  }, [value.enabled]);
-
-  useEffect(() => {
-    if (!value.enabled || !markerRef.current || !mapRef.current) return;
-    markerRef.current.setLatLng([value.lat, value.lng]);
-  }, [value.enabled, value.lat, value.lng]);
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return;
@@ -129,7 +62,6 @@ export function LocationPickerField({ value, onChange, onNotify }: LocationPicke
             valueRef.current.placeName.trim() ||
             `Vị trí hiện tại (${formatCoordinates(lat, lng)})`,
         });
-        mapRef.current?.setView([lat, lng], 15, { animate: true });
         onNotify('Đã lấy tọa độ GPS hiện tại!', 'success');
       },
       () => {
@@ -212,7 +144,6 @@ export function LocationPickerField({ value, onChange, onNotify }: LocationPicke
                       placeName: shortName,
                     });
                     setResults([]);
-                    mapRef.current?.setView([res.lat, res.lng], 15, { animate: true });
                   }}
                   className="block w-full rounded-lg px-2.5 py-1.5 text-left text-[11px] text-on-surface transition hover:bg-white/10"
                 >
@@ -231,7 +162,29 @@ export function LocationPickerField({ value, onChange, onNotify }: LocationPicke
           />
 
           <div className="overflow-hidden rounded-xl border border-white/15">
-            <div ref={mapContainerRef} className="h-[190px] w-full" />
+            <Suspense
+              fallback={
+                <div className="flex h-[190px] w-full items-center justify-center bg-black/35 text-xs text-on-surface-variant">
+                  Đang tải bản đồ...
+                </div>
+              }
+            >
+              <LeafletMapCanvas
+                lat={value.lat}
+                lng={value.lng}
+                onPickCoordinates={(lat, lng) => {
+                  const current = valueRef.current;
+                  onChange({
+                    ...current,
+                    lat,
+                    lng,
+                    placeName:
+                      current.placeName.trim() ||
+                      `Vị trí đã chọn (${formatCoordinates(lat, lng)})`,
+                  });
+                }}
+              />
+            </Suspense>
           </div>
           <p className="text-[11px] text-on-surface-variant">
             Chạm trực tiếp lên bản đồ để dời điểm ghim · Tọa độ:{' '}

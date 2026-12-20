@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { YouTubeTrack } from '../types/app';
 import { loadYouTubeIframeApi, YTPlayerInstance } from './youtubeIframeApi';
 
@@ -184,14 +184,17 @@ export function useYouTubePlayer({
     }
   }, [isReady]);
 
-  return {
-    containerRef,
-    isReady,
-    isPlaying,
-    errorMessage,
-    togglePlay,
-    pause,
-    playTrackNow,
-    clearError,
-  };
+  return useMemo(
+    () => ({
+      containerRef,
+      isReady,
+      isPlaying,
+      errorMessage,
+      togglePlay,
+      pause,
+      playTrackNow,
+      clearError,
+    }),
+    [isReady, isPlaying, errorMessage, togglePlay, pause, playTrackNow, clearError],
+  );
 }

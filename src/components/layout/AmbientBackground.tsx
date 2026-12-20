@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { MoodAtmospherePreset } from '../../services/moodAtmosphereService';
 import { CURATED_THEMES } from '../../services/seedData';
 import { AmbientEffectType, ThemeConfig } from '../../types/app';
@@ -57,8 +58,14 @@ export function resolveAmbientEffect(
   return moodPreset?.particleEffect ?? baseEffect;
 }
 
-export function AmbientBackground({ theme, moodPreset = null }: AmbientBackgroundProps) {
-  const curated = CURATED_THEMES.find((t) => t.id === theme.activeTheme) ?? CURATED_THEMES[0];
+export const AmbientBackground = memo(function AmbientBackground({
+  theme,
+  moodPreset = null,
+}: AmbientBackgroundProps) {
+  const curated = useMemo(
+    () => CURATED_THEMES.find((t) => t.id === theme.activeTheme) ?? CURATED_THEMES[0],
+    [theme.activeTheme],
+  );
   const bgUrl =
     theme.activeTheme === 'custom' && theme.customBackgroundBase64
       ? theme.customBackgroundBase64
@@ -203,4 +210,4 @@ export function AmbientBackground({ theme, moodPreset = null }: AmbientBackgroun
       )}
     </div>
   );
-}
+});

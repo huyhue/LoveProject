@@ -107,6 +107,20 @@ import {
   pickCuratedDeepTalkQuestion,
 } from '../deepTalkService';
 import {
+  buildExpenseEventTelegramMessage,
+  buildMonthlyRecapTelegramMessage,
+  isValidTelegramChatId,
+  parseTelegramChatIds,
+} from '../telegramService';
+import {
+  buildExpenseEventEmailPayload,
+  buildMonthlyRecapEmailPayload,
+  getConfiguredRecipientEmails,
+  isValidEmailAddress,
+  mergeEmailNotificationConfig,
+  normalizeEmailAddress,
+} from '../emailService';
+import {
   buildMonthlyRecapFallbackSummary,
   buildMonthlyRecapGeminiPrompt,
   computeMonthlyRecap,
@@ -1298,5 +1312,137 @@ describe('storageService & cryptoService', () => {
       });
       Object.defineProperty(navigator, 'credentials', { configurable: true, value: origCreds });
     }
+  });
+
+  it('validates couple recipient emails and builds Monthly Recap & Expense email payloads', () => {
+    expect(normalizeEmailAddress('  GiaHuy@GMAIL.COM ')).toBe('giahuy@gmail.com');
+    expect(isValidEmailAddress('giahuy@gmail.com')).toBe(true);
+    expect(isValidEmailAddress('not-an-email')).toBe(false);
+
+    const cfg = mergeEmailNotificationConfig(undefined, {
+      enabled: true,
+      emails: { gia_huy: ' Huy@Gmail.com ', thanh_yen: 'yen@gmail.com' },
+    });
+    const recipients = getConfiguredRecipientEmails(cfg, {
+      partnerAName: 'Gia Huy',
+      partnerBName: 'Thanh Yên',
+    });
+    expect(recipients).toEqual([
+      { persona: 'gia_huy', name: 'Gia Huy', email: 'huy@gmail.com' },
+      { persona: 'thanh_yen', name: 'Thanh Yên', email: 'yen@gmail.com' },
+    ]);
+
+    const expSummary = computeExpenseMonthlySummary(
+      [
+        {
+          id: 'e1',
+          title: 'Ăn tối',
+          amount: 400_000,
+          category: 'food',
+          date: '2026-12-20',
+          paidBy: 'gia_huy',
+          splitMode: 'split_50_50',
+          createdBy: 'gia_huy',
+          createdAt: '2026-12-20T12:00:00Z',
+        },
+      ],
+      '2026-12',
+    );
+
+    const expenseMail = buildExpenseEventEmailPayload({
+      eventType: 'expense_added',
+      actorPersona: 'gia_huy',
+      expense: {
+        id: 'e1',
+        title: 'Ăn tối <Kichi>',
+        amount: 400_000,
+        category: 'food',
+        date: '2026-12-20',
+        paidBy: 'gia_huy',
+        splitMode: 'split_50_50',
+        itemsSummary: ['Lẩu', 'Bò'],
+        createdBy: 'gia_huy',
+        createdAt: '2026-12-20T12:00:00Z',
+      },
+      monthLabel: 'Tháng 12/2026',
+      monthlySummary: expSummary,
+      names: { partnerAName: 'Gia Huy', partnerBName: 'Thanh Yên' },
+    });
+    expect(expenseMail.subject).toContain('400.000đ');
+    expect(expenseMail.htmlContent).toContain('&lt;Kichi&gt;');
+    expect(expenseMail.htmlContent).toContain('Thanh Yên cần bù Gia Huy: 200.000đ');
+
+    const recapState = createSeedState();
+    const recapStats = computeMonthlyRecap(recapState, '2026-12', new Date(2026, 11, 20));
+    const recapMail = buildMonthlyRecapEmailPayload({
+      stats: recapStats,
+      summaryText: 'Tháng thật ngọt ngào!',
+      expenseSummary: expSummary,
+      names: { partnerAName: 'Gia Huy', partnerBName: 'Thanh Yên' },
+    });
+    expect(recapMail.subject).toContain('Recap Tháng 12/2026');
+    expect(recapMail.htmlContent).toContain('Tháng thật ngọt ngào!');
+    expect(recapMail.htmlContent).toContain('Thanh Yên cần bù Gia Huy: 200.000đ');
+  });
+
+  it('parses Telegram chat IDs and builds Monthly Recap & Expense HTML messages cleanly', () => {
+    expect(isValidTelegramChatId('123456789')).toBe(true);
+    expect(isValidTelegramChatId('-1001234567890')).toBe(true);
+    expect(isValidTelegramChatId('abc')).toBe(false);
+
+    expect(parseTelegramChatIds('123456789, -1009876543210; 123456789 bad')).toEqual([
+      '123456789',
+      '-1009876543210',
+    ]);
+
+    const expSummary = computeExpenseMonthlySummary(
+      [
+        {
+          id: 'e1',
+          title: 'Ăn tối',
+          amount: 400_000,
+          category: 'food',
+          date: '2026-12-20',
+          paidBy: 'gia_huy',
+          splitMode: 'split_50_50',
+          createdBy: 'gia_huy',
+          createdAt: '2026-12-20T12:00:00Z',
+        },
+      ],
+      '2026-12',
+    );
+
+    const expMsg = buildExpenseEventTelegramMessage({
+      eventType: 'expense_added',
+      actorPersona: 'gia_huy',
+      expense: {
+        id: 'e1',
+        title: 'Ăn tối <Kichi>',
+        amount: 400_000,
+        category: 'food',
+        date: '2026-12-20',
+        paidBy: 'gia_huy',
+        splitMode: 'split_50_50',
+        itemsSummary: ['Lẩu'],
+        createdBy: 'gia_huy',
+        createdAt: '2026-12-20T12:00:00Z',
+      },
+      monthLabel: 'Tháng 12/2026',
+      monthlySummary: expSummary,
+      names: { partnerAName: 'Gia Huy', partnerBName: 'Thanh Yên' },
+    });
+    expect(expMsg).toContain('400.000đ');
+    expect(expMsg).toContain('&lt;Kichi&gt;');
+    expect(expMsg).toContain('200.000đ');
+
+    const recapStats = computeMonthlyRecap(createSeedState(), '2026-12', new Date(2026, 11, 20));
+    const recapMsg = buildMonthlyRecapTelegramMessage({
+      stats: recapStats,
+      summaryText: 'Tháng thật ngọt ngào!',
+      expenseSummary: expSummary,
+      names: { partnerAName: 'Gia Huy', partnerBName: 'Thanh Yên' },
+    });
+    expect(recapMsg).toContain('Recap Tháng 12/2026');
+    expect(recapMsg).toContain('Tháng thật ngọt ngào!');
   });
 });

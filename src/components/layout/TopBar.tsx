@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   CloudOff,
   Eye,
@@ -25,7 +26,7 @@ export interface TopBarProps {
   readonly onOpenSettings: () => void;
 }
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   partnerAName,
   partnerBName,
   isUnlocked,
@@ -187,4 +188,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   BookHeart,
   HeartHandshake,
@@ -42,7 +43,7 @@ const MOBILE_NAV_ITEMS: {
   { id: 'music_watch', shortLabel: 'Giải trí', icon: Music2 },
 ];
 
-export function FloatingDock({
+export const FloatingDock = memo(function FloatingDock({
   activePanel,
   onSelectPanel,
   trackTitle,
@@ -187,4 +188,4 @@ export function FloatingDock({
       </div>
     </div>
   );
-}
+});

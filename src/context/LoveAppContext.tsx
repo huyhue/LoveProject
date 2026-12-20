@@ -28,6 +28,15 @@ import {
   pruneAndSortDatePlans,
 } from '../services/datePlannerService';
 import {
+  buildExpenseEventEmailPayload,
+  buildMonthlyRecapEmailPayload,
+  buildTestEmailPayload,
+  CoupleEmailPayload,
+  getConfiguredRecipientEmails,
+  mergeEmailNotificationConfig,
+} from '../services/emailService';
+import {
+  computeExpenseMonthlySummary,
   formatVnd,
   getExpenseCategoryMeta,
   getExpenseSplitLabel,
@@ -38,8 +47,16 @@ import {
   buildMonthlyRecapFallbackSummary,
   buildMonthlyRecapGeminiPrompt,
   computeMonthlyRecap,
+  formatMonthLabel,
   getLocalMonthKey,
 } from '../services/recapService';
+import {
+  buildExpenseEventTelegramMessage,
+  buildMonthlyRecapTelegramMessage,
+  buildTestTelegramMessage,
+  mergeTelegramNotificationConfig,
+  parseTelegramChatIds,
+} from '../services/telegramService';
 import { hashPasscode } from '../services/cryptoService';
 import {
   buildMomentPushPayload,
@@ -102,7 +119,11 @@ import {
   insertMemoryDb,
   insertMemoryPinDb,
   insertReminderDb,
+  DiscoveredTelegramChat,
+  discoverTelegramChatsDb,
   insertWheelOptionDb,
+  invokeSendEmailDb,
+  invokeSendTelegramDb,
   markChatMessagesReadDb,
   resolveTikTokUrlDb,
   saveDeepTalkEntryDb,
@@ -139,6 +160,7 @@ import {
   DailyDeepTalkEntry,
   DatePlanItem,
   DeepTalkReminderConfig,
+  EmailNotificationConfig,
   ExpenseCategory,
   ExpenseSplitMode,
   LoveAppState,
@@ -150,6 +172,7 @@ import {
   PersonaId,
   SharedShortClip,
   ShortFeedSyncState,
+  TelegramNotificationConfig,
   ThemeConfig,
   ThemeId,
   WatchPartyState,
@@ -360,6 +383,13 @@ interface LoveAppContextValue {
   settleMonthlyExpenses: (monthKey: string) => void;
   deleteExpense: (expenseId: string) => void;
   sendExpenseToChat: (expense: CoupleExpenseEntry) => Promise<boolean>;
+  emailConfig: EmailNotificationConfig;
+  updateEmailConfig: (patch: Partial<EmailNotificationConfig>) => void;
+  sendTestEmail: () => Promise<boolean>;
+  telegramConfig: TelegramNotificationConfig;
+  updateTelegramConfig: (patch: Partial<TelegramNotificationConfig>) => void;
+  sendTestTelegram: () => Promise<boolean>;
+  discoverTelegramChats: () => Promise<DiscoveredTelegramChat[]>;
   sendChatCard: (card: ChatCardPayload) => Promise<boolean>;
   submitRpsChoice: (messageId: string, choice: RpsChoice) => void;
   launchCoupleQuizCard: (params: { topic: CoupleQuizTopic; stake?: string }) => Promise<boolean>;
@@ -628,13 +658,13 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   // Local midnight rollover fallback
   useEffect(() => {
     setState((prev) => {
-      const { state: rolled, didRollover } = ensureTodayRecord(prev, now);
+      const { state: rolled, didRollover } = ensureTodayRecord(prev, new Date());
       if (didRollover) {
         saveAppState(rolled);
       }
       return didRollover ? rolled : prev;
     });
-  }, [todayKey, now]);
+  }, [todayKey]);
 
   useEffect(() => {
     if (isUnlocked) {
@@ -969,12 +999,12 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           return old
             ? { ...old, label: t.label }
             : {
-                id: `chk-${compactDate}-${t.id}`,
-                templateId: t.id,
-                label: t.label,
-                completedBy: [] as PersonaId[],
-                isAdHoc: false,
-              };
+              id: `chk-${compactDate}-${t.id}`,
+              templateId: t.id,
+              label: t.label,
+              completedBy: [] as PersonaId[],
+              isAdHoc: false,
+            };
         });
       const nextChecklist = [...syncedTemplates, ...adHocItems];
 
@@ -1231,8 +1261,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       pushToPartner({
         title: `${getPartnerName(activePersona)} vừa đặt nhắc nhở lúc ${reminder.time}`,
         body: buildPushSnippet(
-          `${reminder.title}${
-            reminder.repeatDaily ? ' (Lặp lại hằng ngày)' : ` (${formatDisplayDate(reminder.targetDate)})`
+          `${reminder.title}${reminder.repeatDaily ? ' (Lặp lại hằng ngày)' : ` (${formatDisplayDate(reminder.targetDate)})`
           }`,
         ),
         tag: 'reminder-created',
@@ -1269,11 +1298,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           reminders: (prev.reminders ?? []).map((r) =>
             r.id === id
               ? {
-                  ...r,
-                  enabled: nextEnabled,
-                  targetDate: nextTargetDate,
-                  lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
-                }
+                ...r,
+                enabled: nextEnabled,
+                targetDate: nextTargetDate,
+                lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
+              }
               : r,
           ),
         }),
@@ -1313,11 +1342,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           reminders: (prev.reminders ?? []).map((r) =>
             r.id === id
               ? {
-                  ...r,
-                  repeatDaily: nextRepeat,
-                  targetDate: nextTargetDate,
-                  lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
-                }
+                ...r,
+                repeatDaily: nextRepeat,
+                targetDate: nextTargetDate,
+                lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
+              }
               : r,
           ),
         }),
@@ -1353,12 +1382,12 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           reminders: (prev.reminders ?? []).map((r) =>
             r.id === id
               ? {
-                  ...r,
-                  repeatDaily: false,
-                  targetDate: nextDate,
-                  enabled: true,
-                  lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
-                }
+                ...r,
+                repeatDaily: false,
+                targetDate: nextDate,
+                enabled: true,
+                lastTriggeredDate: shouldResetTriggered ? undefined : r.lastTriggeredDate,
+              }
               : r,
           ),
         }),
@@ -1408,10 +1437,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           reminders: (prev.reminders ?? []).map((rem) =>
             dueMap.has(rem.id)
               ? {
-                  ...rem,
-                  lastTriggeredDate: dateKey,
-                  enabled: rem.repeatDaily ? rem.enabled : false,
-                }
+                ...rem,
+                lastTriggeredDate: dateKey,
+                enabled: rem.repeatDaily ? rem.enabled : false,
+              }
               : rem,
           ),
         }),
@@ -1435,7 +1464,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             passcodeHash,
             senderPersona: activePersona,
             ...buildReminderPushPayload(rem, dateKey),
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
 
@@ -1479,7 +1508,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             passcodeHash,
             senderPersona: activePersona,
             ...pushPayload,
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
     };
@@ -2032,7 +2061,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       syncMusicToCloudIfUnlocked({ shortClips: nextClips, shortFeedSync: nextSync });
       shortFeedChannelRef.current
         ?.broadcast({ clips: nextClips, sync: nextSync })
-        .catch(() => {});
+        .catch(() => { });
 
       pushToPartner({
         title: `${getPartnerName(activePersona)} vừa gửi 1 clip ${parsed.provider === 'tiktok' ? 'TikTok' : 'Shorts'}`,
@@ -2073,7 +2102,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
       persistLocalUpdate((prev) => ({ ...prev, music: nextMusic }), undefined, { localOnly: true });
       syncMusicToCloudIfUnlocked({ shortFeedSync: nextSync });
-      shortFeedChannelRef.current?.broadcast({ sync: nextSync }).catch(() => {});
+      shortFeedChannelRef.current?.broadcast({ sync: nextSync }).catch(() => { });
     },
     [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked, youtubePlayer],
   );
@@ -2107,7 +2136,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       syncMusicToCloudIfUnlocked({ shortClips: nextClips, shortFeedSync: nextSync });
       shortFeedChannelRef.current
         ?.broadcast({ clips: nextClips, sync: nextSync })
-        .catch(() => {});
+        .catch(() => { });
     },
     [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked],
   );
@@ -2145,7 +2174,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       if (nextActiveId) {
         shortFeedChannelRef.current
           ?.broadcast({ clips: nextClips, sync: nextSync })
-          .catch(() => {});
+          .catch(() => { });
       }
     },
     [activePersona, persistLocalUpdate, syncMusicToCloudIfUnlocked],
@@ -2251,7 +2280,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       setIsChatOpen(open);
       chatRealtimeRef.current
         ?.updatePresence(activePersona, open, myChatMoodRef.current)
-        .catch(() => {});
+        .catch(() => { });
     },
     [activePersona],
   );
@@ -2271,7 +2300,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
       chatRealtimeRef.current
         ?.updatePresence(activePersona, isChatOpenRef.current, nextMood)
-        .catch(() => {});
+        .catch(() => { });
     },
     [activePersona],
   );
@@ -2292,14 +2321,14 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         }
         lastTypingActiveRef.current = true;
         lastTypingSentAtRef.current = now;
-        chatRealtimeRef.current?.sendTyping(activePersona, true).catch(() => {});
+        chatRealtimeRef.current?.sendTyping(activePersona, true).catch(() => { });
         return;
       }
 
       if (!lastTypingActiveRef.current) return;
       lastTypingActiveRef.current = false;
       lastTypingSentAtRef.current = 0;
-      chatRealtimeRef.current?.sendTyping(activePersona, false).catch(() => {});
+      chatRealtimeRef.current?.sendTyping(activePersona, false).catch(() => { });
     },
     [activePersona],
   );
@@ -2327,7 +2356,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     );
     chatRealtimeRef.current
       ?.sendMessageSync({ type: 'read', partnerSender, readAtIso })
-      .catch(() => {});
+      .catch(() => { });
     runRemoteMutation((sid, hash) => markChatMessagesReadDb(sid, hash, partnerSender, readAtIso));
   }, [activePersona, isUnlocked, persistLocalUpdate, runRemoteMutation]);
 
@@ -2400,7 +2429,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           chatMessages: mergeChatMessage(prev.chatMessages ?? [], aiMsg),
         }));
 
-        chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message: aiMsg }).catch(() => {});
+        chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message: aiMsg }).catch(() => { });
         runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, aiMsg));
       } catch (err) {
         showToast(
@@ -2412,6 +2441,66 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
     },
     [activePersona, getPartnerName, passcodeHash, persistLocalUpdate, runRemoteMutation, showToast, spaceId],
+  );
+
+  const dispatchCoupleEmailNotification = useCallback(
+    async (
+      payload: CoupleEmailPayload,
+      overrideCfg?: EmailNotificationConfig,
+    ): Promise<boolean> => {
+      if (!spaceId || !passcodeHash || !isBrowserOnline()) return false;
+      const current = stateRef.current;
+      const cfg = overrideCfg ?? mergeEmailNotificationConfig(current.theme.emailNotifications);
+      const recipients = getConfiguredRecipientEmails(cfg, {
+        partnerAName: current.profile.partnerAName,
+        partnerBName: current.profile.partnerBName,
+      });
+      if (recipients.length === 0) return false;
+
+      try {
+        await invokeSendEmailDb(passcodeHash, {
+          spaceId,
+          eventType: payload.eventType,
+          recipients: recipients.map((r) => ({ email: r.email, name: r.name })),
+          subject: payload.subject,
+          htmlContent: payload.htmlContent,
+          textContent: payload.textContent,
+        });
+        return true;
+      } catch (err) {
+        console.warn('[LoveApp] Failed to auto-send couple email:', err);
+        return false;
+      }
+    },
+    [passcodeHash, spaceId],
+  );
+
+  const dispatchCoupleTelegramNotification = useCallback(
+    async (
+      eventType: string,
+      text: string,
+      overrideCfg?: TelegramNotificationConfig,
+    ): Promise<boolean> => {
+      if (!spaceId || !passcodeHash || !isBrowserOnline()) return false;
+      const current = stateRef.current;
+      const cfg = overrideCfg ?? mergeTelegramNotificationConfig(current.theme.telegramNotifications);
+      const chatIds = parseTelegramChatIds(cfg.chatIds);
+      if (chatIds.length === 0 || !text.trim()) return false;
+
+      try {
+        await invokeSendTelegramDb(passcodeHash, {
+          spaceId,
+          eventType,
+          chatIds,
+          text,
+        });
+        return true;
+      } catch (err) {
+        console.warn('[LoveApp] Failed to auto-send Telegram message:', err);
+        return false;
+      }
+    },
+    [passcodeHash, spaceId],
   );
 
   const sendMonthlyRecapToChat = useCallback(
@@ -2497,7 +2586,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           return false;
         }
 
-        chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+        chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => { });
         runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
 
         if (!partnerInChat) {
@@ -2506,6 +2595,39 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
             body: buildPushSnippet(summaryText),
             tag: 'love-chat-recap',
           });
+        }
+
+        const currentEmailCfg = mergeEmailNotificationConfig(
+          stateRef.current.theme.emailNotifications,
+        );
+        const currentTgCfg = mergeTelegramNotificationConfig(
+          stateRef.current.theme.telegramNotifications,
+        );
+        const needRecapEmail = currentEmailCfg.enabled && currentEmailCfg.sendOnRecap;
+        const needRecapTg = currentTgCfg.enabled && currentTgCfg.sendOnRecap;
+        if (needRecapEmail || needRecapTg) {
+          const expenseSummary = computeExpenseMonthlySummary(
+            stateRef.current.theme.expenses ?? [],
+            targetMonth,
+          );
+          if (needRecapEmail) {
+            const emailPayload = buildMonthlyRecapEmailPayload({
+              stats,
+              summaryText,
+              expenseSummary,
+              names: { partnerAName, partnerBName },
+            });
+            void dispatchCoupleEmailNotification(emailPayload, currentEmailCfg);
+          }
+          if (needRecapTg) {
+            const tgText = buildMonthlyRecapTelegramMessage({
+              stats,
+              summaryText,
+              expenseSummary,
+              names: { partnerAName, partnerBName },
+            });
+            void dispatchCoupleTelegramNotification('monthly_recap', tgText, currentTgCfg);
+          }
         }
         return true;
       } finally {
@@ -2522,6 +2644,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       pushToPartner,
       runRemoteMutation,
       spaceId,
+      dispatchCoupleEmailNotification,
+      dispatchCoupleTelegramNotification,
     ],
   );
 
@@ -2564,7 +2688,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
 
       notifyChatTyping(false);
-      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => { });
       runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
 
       if (!partnerInChat) {
@@ -2592,6 +2716,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       pushToPartner,
       runRemoteMutation,
       spaceId,
+      dispatchCoupleEmailNotification,
     ],
   );
 
@@ -2616,7 +2741,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         return false;
       }
 
-      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
+      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => { });
       runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
 
       if (!partnerInChat) {
@@ -2653,8 +2778,8 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         return;
       }
       setNudgePulseAt(Date.now());
-      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => {});
-      chatRealtimeRef.current?.sendNudge(activePersona, text).catch(() => {});
+      chatRealtimeRef.current?.sendMessageSync({ type: 'insert', message }).catch(() => { });
+      chatRealtimeRef.current?.sendNudge(activePersona, text).catch(() => { });
       runRemoteMutation((sid, hash) => insertChatMessageDb(sid, hash, message));
 
       if (!partnerInChat) {
@@ -2693,7 +2818,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
       chatRealtimeRef.current
         ?.sendMessageSync({ type: 'react', messageId, reactions: nextReactions })
-        .catch(() => {});
+        .catch(() => { });
       runRemoteMutation((sid, hash) =>
         updateChatMessageReactionsDb(sid, hash, messageId, nextReactions),
       );
@@ -2737,7 +2862,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       }
       chatRealtimeRef.current
         ?.sendMessageSync({ type: 'update_content', messageId, content: nextContent })
-        .catch(() => {});
+        .catch(() => { });
       runRemoteMutation((sid, hash) =>
         updateChatMessageContentDb(sid, hash, messageId, nextContent),
       );
@@ -2886,7 +3011,7 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       ) {
         return;
       }
-      chatRealtimeRef.current?.sendMessageSync({ type: 'delete', messageId }).catch(() => {});
+      chatRealtimeRef.current?.sendMessageSync({ type: 'delete', messageId }).catch(() => { });
       runRemoteMutation(async (sid, hash) => {
         await deleteChatMessageDb(sid, hash, messageId);
         if (target?.mediaPublicId) {
@@ -3409,10 +3534,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           cur.map((plan) =>
             plan.id === planId
               ? {
-                  ...plan,
-                  status: plan.status === 'upcoming' ? 'completed' : 'upcoming',
-                  updatedAt: nowIso,
-                }
+                ...plan,
+                status: plan.status === 'upcoming' ? 'completed' : 'upcoming',
+                updatedAt: nowIso,
+              }
               : plan,
           ),
         'Đã cập nhật trạng thái buổi hẹn!',
@@ -3454,6 +3579,168 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
     [sendChatMessage, showToast],
   );
 
+  // Couple Email Notifications (Recap & Expense Manager)
+  const emailConfig = useMemo(
+    () => mergeEmailNotificationConfig(state.theme.emailNotifications),
+    [state.theme.emailNotifications],
+  );
+
+  const updateEmailConfig = useCallback(
+    (patch: Partial<EmailNotificationConfig>) => {
+      const nextCfg = mergeEmailNotificationConfig(stateRef.current.theme.emailNotifications, patch);
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            theme: {
+              ...prev.theme,
+              emailNotifications: nextCfg,
+            },
+          }),
+          'Đã lưu cài đặt gửi Email cho hai người!',
+        )
+      ) {
+        return;
+      }
+      runRemoteMutation((sid, hash) =>
+        updateThemeFieldsDb(sid, hash, { emailNotifications: nextCfg }),
+      );
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const sendTestEmail = useCallback(async (): Promise<boolean> => {
+    if (!ensureOnlineForWrite()) return false;
+    const current = stateRef.current;
+    const cfg = mergeEmailNotificationConfig(current.theme.emailNotifications);
+    const names = {
+      partnerAName: current.profile.partnerAName,
+      partnerBName: current.profile.partnerBName,
+    };
+    const recipients = getConfiguredRecipientEmails(cfg, names);
+    if (recipients.length === 0) {
+      showToast('Vui lòng nhập ít nhất 1 địa chỉ email hợp lệ và lưu cài đặt trước.', 'error');
+      return false;
+    }
+    if (!spaceId || !passcodeHash) {
+      showToast('Vui lòng mở khóa không gian trước khi gửi email thử.', 'error');
+      return false;
+    }
+
+    try {
+      const payload = buildTestEmailPayload(names);
+      await invokeSendEmailDb(passcodeHash, {
+        spaceId,
+        eventType: payload.eventType,
+        recipients: recipients.map((r) => ({ email: r.email, name: r.name })),
+        subject: payload.subject,
+        htmlContent: payload.htmlContent,
+        textContent: payload.textContent,
+      });
+      showToast(
+        `Đã gửi email thử nghiệm tới ${recipients.map((r) => r.email).join(', ')}!`,
+        'success',
+      );
+      return true;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Không gửi được email thử.';
+      showToast(message, 'error');
+      return false;
+    }
+  }, [ensureOnlineForWrite, passcodeHash, showToast, spaceId]);
+
+  // Couple Telegram Notifications (Recap & Expense Manager)
+  const telegramConfig = useMemo(
+    () => mergeTelegramNotificationConfig(state.theme.telegramNotifications),
+    [state.theme.telegramNotifications],
+  );
+
+  const updateTelegramConfig = useCallback(
+    (patch: Partial<TelegramNotificationConfig>) => {
+      const nextCfg = mergeTelegramNotificationConfig(
+        stateRef.current.theme.telegramNotifications,
+        patch,
+      );
+      if (
+        !persistLocalUpdate(
+          (prev) => ({
+            ...prev,
+            theme: {
+              ...prev.theme,
+              telegramNotifications: nextCfg,
+            },
+          }),
+          'Đã lưu cài đặt thông báo Telegram!',
+        )
+      ) {
+        return;
+      }
+      runRemoteMutation((sid, hash) =>
+        updateThemeFieldsDb(sid, hash, { telegramNotifications: nextCfg }),
+      );
+    },
+    [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const discoverTelegramChats = useCallback(async (): Promise<DiscoveredTelegramChat[]> => {
+    if (!ensureOnlineForWrite()) return [];
+    if (!spaceId || !passcodeHash) {
+      showToast('Vui lòng mở khóa không gian trước.', 'error');
+      return [];
+    }
+    try {
+      const chats = await discoverTelegramChatsDb(passcodeHash, spaceId);
+      if (chats.length === 0) {
+        showToast('Chưa thấy tin nhắn nào tới Bot. Hãy nhắn /start cho Bot Telegram trước nhé.', 'info');
+      } else {
+        showToast(`Đã tìm thấy ${chats.length} Chat ID từ Bot Telegram!`, 'success');
+      }
+      return chats;
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không lấy được Chat ID từ Telegram.',
+        'error',
+      );
+      return [];
+    }
+  }, [ensureOnlineForWrite, passcodeHash, showToast, spaceId]);
+
+  const sendTestTelegram = useCallback(async (): Promise<boolean> => {
+    if (!ensureOnlineForWrite()) return false;
+    const current = stateRef.current;
+    const cfg = mergeTelegramNotificationConfig(current.theme.telegramNotifications);
+    const chatIds = parseTelegramChatIds(cfg.chatIds);
+    if (chatIds.length === 0) {
+      showToast('Vui lòng nhập ít nhất 1 Telegram Chat ID hợp lệ và lưu cài đặt trước.', 'error');
+      return false;
+    }
+    if (!spaceId || !passcodeHash) {
+      showToast('Vui lòng mở khóa không gian trước khi gửi thử Telegram.', 'error');
+      return false;
+    }
+
+    try {
+      const text = buildTestTelegramMessage({
+        partnerAName: current.profile.partnerAName,
+        partnerBName: current.profile.partnerBName,
+      });
+      await invokeSendTelegramDb(passcodeHash, {
+        spaceId,
+        eventType: 'test',
+        chatIds,
+        text,
+      });
+      showToast(`Đã gửi tin nhắn thử tới Telegram (${chatIds.join(', ')})!`, 'success');
+      return true;
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không gửi được tin nhắn thử Telegram.',
+        'error',
+      );
+      return false;
+    }
+  }, [ensureOnlineForWrite, passcodeHash, showToast, spaceId]);
+
   // Couple Expense Manager
   const expenses = useMemo(
     () => sortAndPruneExpenses(state.theme.expenses ?? []),
@@ -3461,7 +3748,10 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
   );
 
   const commitExpenses = useCallback(
-    (updater: (cur: CoupleExpenseEntry[]) => CoupleExpenseEntry[], toastMessage?: string): boolean => {
+    (
+      updater: (cur: CoupleExpenseEntry[]) => CoupleExpenseEntry[],
+      toastMessage?: string,
+    ): CoupleExpenseEntry[] | null => {
       const nextList = sortAndPruneExpenses(updater(stateRef.current.theme.expenses ?? []));
       if (
         !persistLocalUpdate(
@@ -3475,12 +3765,69 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
           toastMessage,
         )
       ) {
-        return false;
+        return null;
       }
       runRemoteMutation((sid, hash) => updateThemeFieldsDb(sid, hash, { expenses: nextList }));
-      return true;
+      return nextList;
     },
     [persistLocalUpdate, runRemoteMutation],
+  );
+
+  const notifyExpenseExternalChannels = useCallback(
+    (
+      eventType: 'expense_added' | 'expense_settled_item' | 'expense_settled_month',
+      nextExpenses: CoupleExpenseEntry[],
+      monthKey: string,
+      expense?: CoupleExpenseEntry,
+    ) => {
+      const current = stateRef.current;
+      const emailCfg = mergeEmailNotificationConfig(current.theme.emailNotifications);
+      const tgCfg = mergeTelegramNotificationConfig(current.theme.telegramNotifications);
+
+      const isSettledEvent = eventType === 'expense_settled_item' || eventType === 'expense_settled_month';
+      const sendEmail =
+        emailCfg.enabled &&
+        ((eventType === 'expense_added' && emailCfg.sendOnExpenseAdded) ||
+          (isSettledEvent && emailCfg.sendOnExpenseSettled));
+      const sendTg =
+        tgCfg.enabled &&
+        ((eventType === 'expense_added' && tgCfg.sendOnExpenseAdded) ||
+          (isSettledEvent && tgCfg.sendOnExpenseSettled));
+
+      if (!sendEmail && !sendTg) return;
+
+      const names = {
+        partnerAName: current.profile.partnerAName,
+        partnerBName: current.profile.partnerBName,
+      };
+      const monthLabel = formatMonthLabel(monthKey);
+      const monthlySummary = computeExpenseMonthlySummary(nextExpenses, monthKey);
+
+      if (sendEmail) {
+        const emailPayload = buildExpenseEventEmailPayload({
+          eventType,
+          actorPersona: activePersona,
+          expense,
+          monthLabel,
+          monthlySummary,
+          names,
+        });
+        void dispatchCoupleEmailNotification(emailPayload, emailCfg);
+      }
+
+      if (sendTg) {
+        const tgText = buildExpenseEventTelegramMessage({
+          eventType,
+          actorPersona: activePersona,
+          expense,
+          monthLabel,
+          monthlySummary,
+          names,
+        });
+        void dispatchCoupleTelegramNotification(eventType, tgText, tgCfg);
+      }
+    },
+    [activePersona, dispatchCoupleEmailNotification, dispatchCoupleTelegramNotification],
   );
 
   const addExpense = useCallback(
@@ -3517,7 +3864,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         createdAt: new Date().toISOString(),
       };
 
-      if (!commitExpenses((cur) => [item, ...cur], `Đã lưu khoản chi ${formatVnd(cleanAmount)}!`)) {
+      const nextList = commitExpenses(
+        (cur) => [item, ...cur],
+        `Đã lưu khoản chi ${formatVnd(cleanAmount)}!`,
+      );
+      if (!nextList) {
         return null;
       }
 
@@ -3527,9 +3878,11 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
         tag: `expense-${item.id}`,
       });
 
+      notifyExpenseExternalChannels('expense_added', nextList, payload.date.slice(0, 7), item);
+
       return item;
     },
-    [activePersona, commitExpenses, getPartnerName, pushToPartner],
+    [activePersona, commitExpenses, getPartnerName, notifyExpenseExternalChannels, pushToPartner],
   );
 
   const toggleExpenseSettled = useCallback(
@@ -3537,23 +3890,34 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
       const target = (stateRef.current.theme.expenses ?? []).find((e) => e.id === expenseId);
       if (!target) return;
       const nextSettled = !target.settled;
-      commitExpenses(
+      const nextList = commitExpenses(
         (cur) => cur.map((item) => (item.id === expenseId ? { ...item, settled: nextSettled } : item)),
         nextSettled ? 'Đã đánh dấu đã chốt khoản chi này!' : 'Đã mở lại trạng thái chưa chốt.',
       );
+      if (nextList && nextSettled) {
+        notifyExpenseExternalChannels(
+          'expense_settled_item',
+          nextList,
+          target.date.slice(0, 7),
+          { ...target, settled: true },
+        );
+      }
     },
-    [commitExpenses],
+    [commitExpenses, notifyExpenseExternalChannels],
   );
 
   const settleMonthlyExpenses = useCallback(
     (monthKey: string) => {
-      commitExpenses(
+      const nextList = commitExpenses(
         (cur) =>
           cur.map((item) => (item.date.startsWith(monthKey) ? { ...item, settled: true } : item)),
         `Đã chốt sổ toàn bộ chi tiêu tháng ${monthKey.slice(5)}/${monthKey.slice(0, 4)}!`,
       );
+      if (nextList) {
+        notifyExpenseExternalChannels('expense_settled_month', nextList, monthKey);
+      }
     },
-    [commitExpenses],
+    [commitExpenses, notifyExpenseExternalChannels],
   );
 
   const deleteExpense = useCallback(
@@ -3679,127 +4043,259 @@ export function LoveAppProvider({ children }: LoveAppProviderProps) {
 
   const storageUsage = useMemo(() => getStorageUsage(state), [state]);
 
+  const partnerChatMood =
+    personaMoods[activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy'] ?? null;
+
+  const contextValue = useMemo<LoveAppContextValue>(
+    () => ({
+      state,
+      spaceId,
+      syncStatus,
+      now,
+      todayKey,
+      activePanel,
+      activeSubTab,
+      setActivePanel,
+      openFeaturePanel,
+      storageUsage,
+      toast,
+      showToast,
+      dismissToast,
+      getPartnerName,
+      addDailyNote,
+      pinDailyNote,
+      deleteDailyNote,
+      toggleChecklistItem,
+      addAdHocTask,
+      deleteAdHocTask,
+      updateCareTemplates,
+      addMemory,
+      updateMemory,
+      toggleMemoryHeart,
+      deleteMemory,
+      addLoveJarSlip,
+      deleteLoveJarSlip,
+      addReminder,
+      toggleReminderEnabled,
+      toggleReminderRepeat,
+      updateReminderDate,
+      deleteReminder,
+      addWheelOption,
+      toggleWheelOptionActive,
+      deleteWheelOption,
+      announceWheelDecision,
+      addMemoryPin,
+      deleteMemoryPin,
+      uploadAlbumFiles,
+      deleteAlbumMedia,
+      activeTrack,
+      youtubePlayer,
+      selectTrack,
+      nextTrack,
+      prevTrack,
+      addAndPlayYouTubeTrack,
+      removeCustomTrack,
+      setYoutubeVolume,
+      toggleLoop,
+      watchParty: state.music.watchParty,
+      syncWatchPartyState,
+      clearWatchParty,
+      shortClips: state.music.shortClips ?? [],
+      shortFeedSync: state.music.shortFeedSync,
+      addShortClip,
+      selectShortClip,
+      toggleShortClipHeart,
+      deleteShortClip,
+      chatMessages,
+      unreadChatCount,
+      onlinePersonas,
+      partnerInChat,
+      partnerTyping,
+      myChatMood,
+      partnerChatMood,
+      isAskingGemini,
+      isGeneratingRecap,
+      isGeneratingQuiz,
+      todayDeepTalk,
+      deepTalkReminder,
+      isRefreshingDeepTalk,
+      datePlans,
+      nextDatePlan,
+      nudgePulseAt,
+      setMyChatMood,
+      sendChatMessage,
+      askGeminiInChat,
+      sendMonthlyRecapToChat,
+      refreshDailyDeepTalkQuestion,
+      submitDeepTalkAnswer,
+      updateDeepTalkReminder,
+      shareDeepTalkToChat,
+      addDatePlan,
+      toggleDatePlanChecklist,
+      addDatePlanChecklistItem,
+      toggleDatePlanStatus,
+      deleteDatePlan,
+      shareDatePlanToChat,
+      expenses,
+      addExpense,
+      toggleExpenseSettled,
+      settleMonthlyExpenses,
+      deleteExpense,
+      sendExpenseToChat,
+      emailConfig,
+      updateEmailConfig,
+      sendTestEmail,
+      telegramConfig,
+      updateTelegramConfig,
+      sendTestTelegram,
+      discoverTelegramChats,
+      sendChatCard,
+      submitRpsChoice,
+      launchCoupleQuizCard,
+      submitQuizAnswers,
+      sendChatNudge,
+      toggleMessageReaction,
+      deleteChatMessage,
+      markAllChatRead,
+      notifyChatTyping,
+      setChatViewportOpen,
+      effectiveTheme,
+      selectTheme,
+      setCustomBackground,
+      updateChatCustomization,
+      updateThemeVisuals,
+      incomingShare,
+      dismissIncomingShare,
+      updateProfile,
+      addCustomMilestone,
+      deleteCustomMilestone,
+      changePasscode,
+    }),
+    [
+      state,
+      spaceId,
+      syncStatus,
+      now,
+      todayKey,
+      activePanel,
+      activeSubTab,
+      setActivePanel,
+      openFeaturePanel,
+      storageUsage,
+      toast,
+      showToast,
+      dismissToast,
+      getPartnerName,
+      addDailyNote,
+      pinDailyNote,
+      deleteDailyNote,
+      toggleChecklistItem,
+      addAdHocTask,
+      deleteAdHocTask,
+      updateCareTemplates,
+      addMemory,
+      updateMemory,
+      toggleMemoryHeart,
+      deleteMemory,
+      addLoveJarSlip,
+      deleteLoveJarSlip,
+      addReminder,
+      toggleReminderEnabled,
+      toggleReminderRepeat,
+      updateReminderDate,
+      deleteReminder,
+      addWheelOption,
+      toggleWheelOptionActive,
+      deleteWheelOption,
+      announceWheelDecision,
+      addMemoryPin,
+      deleteMemoryPin,
+      uploadAlbumFiles,
+      deleteAlbumMedia,
+      activeTrack,
+      youtubePlayer,
+      selectTrack,
+      nextTrack,
+      prevTrack,
+      addAndPlayYouTubeTrack,
+      removeCustomTrack,
+      setYoutubeVolume,
+      toggleLoop,
+      syncWatchPartyState,
+      clearWatchParty,
+      addShortClip,
+      selectShortClip,
+      toggleShortClipHeart,
+      deleteShortClip,
+      chatMessages,
+      unreadChatCount,
+      onlinePersonas,
+      partnerInChat,
+      partnerTyping,
+      myChatMood,
+      partnerChatMood,
+      isAskingGemini,
+      isGeneratingRecap,
+      isGeneratingQuiz,
+      todayDeepTalk,
+      deepTalkReminder,
+      isRefreshingDeepTalk,
+      datePlans,
+      nextDatePlan,
+      nudgePulseAt,
+      setMyChatMood,
+      sendChatMessage,
+      askGeminiInChat,
+      sendMonthlyRecapToChat,
+      refreshDailyDeepTalkQuestion,
+      submitDeepTalkAnswer,
+      updateDeepTalkReminder,
+      shareDeepTalkToChat,
+      addDatePlan,
+      toggleDatePlanChecklist,
+      addDatePlanChecklistItem,
+      toggleDatePlanStatus,
+      deleteDatePlan,
+      shareDatePlanToChat,
+      expenses,
+      addExpense,
+      toggleExpenseSettled,
+      settleMonthlyExpenses,
+      deleteExpense,
+      sendExpenseToChat,
+      emailConfig,
+      updateEmailConfig,
+      sendTestEmail,
+      telegramConfig,
+      updateTelegramConfig,
+      sendTestTelegram,
+      discoverTelegramChats,
+      sendChatCard,
+      submitRpsChoice,
+      launchCoupleQuizCard,
+      submitQuizAnswers,
+      sendChatNudge,
+      toggleMessageReaction,
+      deleteChatMessage,
+      markAllChatRead,
+      notifyChatTyping,
+      setChatViewportOpen,
+      effectiveTheme,
+      selectTheme,
+      setCustomBackground,
+      updateChatCustomization,
+      updateThemeVisuals,
+      incomingShare,
+      dismissIncomingShare,
+      updateProfile,
+      addCustomMilestone,
+      deleteCustomMilestone,
+      changePasscode,
+    ],
+  );
+
   return (
-    <LoveAppContext.Provider
-      value={{
-        state,
-        spaceId,
-        syncStatus,
-        now,
-        todayKey,
-        activePanel,
-        activeSubTab,
-        setActivePanel,
-        openFeaturePanel,
-        storageUsage,
-        toast,
-        showToast,
-        dismissToast,
-        getPartnerName,
-        addDailyNote,
-        pinDailyNote,
-        deleteDailyNote,
-        toggleChecklistItem,
-        addAdHocTask,
-        deleteAdHocTask,
-        updateCareTemplates,
-        addMemory,
-        updateMemory,
-        toggleMemoryHeart,
-        deleteMemory,
-        addLoveJarSlip,
-        deleteLoveJarSlip,
-        addReminder,
-        toggleReminderEnabled,
-        toggleReminderRepeat,
-        updateReminderDate,
-        deleteReminder,
-        addWheelOption,
-        toggleWheelOptionActive,
-        deleteWheelOption,
-        announceWheelDecision,
-        addMemoryPin,
-        deleteMemoryPin,
-        uploadAlbumFiles,
-        deleteAlbumMedia,
-        activeTrack,
-        youtubePlayer,
-        selectTrack,
-        nextTrack,
-        prevTrack,
-        addAndPlayYouTubeTrack,
-        removeCustomTrack,
-        setYoutubeVolume,
-        toggleLoop,
-        watchParty: state.music.watchParty,
-        syncWatchPartyState,
-        clearWatchParty,
-        shortClips: state.music.shortClips ?? [],
-        shortFeedSync: state.music.shortFeedSync,
-        addShortClip,
-        selectShortClip,
-        toggleShortClipHeart,
-        deleteShortClip,
-        chatMessages,
-        unreadChatCount,
-        onlinePersonas,
-        partnerInChat,
-        partnerTyping,
-        myChatMood,
-        partnerChatMood:
-          personaMoods[activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy'] ?? null,
-        isAskingGemini,
-        isGeneratingRecap,
-        isGeneratingQuiz,
-        todayDeepTalk,
-        deepTalkReminder,
-        isRefreshingDeepTalk,
-        datePlans,
-        nextDatePlan,
-        nudgePulseAt,
-        setMyChatMood,
-        sendChatMessage,
-        askGeminiInChat,
-        sendMonthlyRecapToChat,
-        refreshDailyDeepTalkQuestion,
-        submitDeepTalkAnswer,
-        updateDeepTalkReminder,
-        shareDeepTalkToChat,
-        addDatePlan,
-        toggleDatePlanChecklist,
-        addDatePlanChecklistItem,
-        toggleDatePlanStatus,
-        deleteDatePlan,
-        shareDatePlanToChat,
-        expenses,
-        addExpense,
-        toggleExpenseSettled,
-        settleMonthlyExpenses,
-        deleteExpense,
-        sendExpenseToChat,
-        sendChatCard,
-        submitRpsChoice,
-        launchCoupleQuizCard,
-        submitQuizAnswers,
-        sendChatNudge,
-        toggleMessageReaction,
-        deleteChatMessage,
-        markAllChatRead,
-        notifyChatTyping,
-        setChatViewportOpen,
-        effectiveTheme,
-        selectTheme,
-        setCustomBackground,
-        updateChatCustomization,
-        updateThemeVisuals,
-        incomingShare,
-        dismissIncomingShare,
-        updateProfile,
-        addCustomMilestone,
-        deleteCustomMilestone,
-        changePasscode,
-      }}
-    >
+    <LoveAppContext.Provider value={contextValue}>
       {children}
       <div
         className="pointer-events-none fixed -left-[9999px] -top-[9999px] h-1 w-1 overflow-hidden opacity-0"

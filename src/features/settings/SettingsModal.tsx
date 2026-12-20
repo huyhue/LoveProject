@@ -8,8 +8,10 @@ import {
   Flag,
   HardDrive,
   Heart,
+  Mail,
   Plus,
   RefreshCw,
+  Send,
   Share,
   Smartphone,
   Trash2,
@@ -29,7 +31,16 @@ import {
   StoredBiometricCredential,
 } from '../../services/biometricAuthService';
 import { formatDisplayDate, getLocalDateKey } from '../../services/dateCalculator';
+import {
+  getConfiguredRecipientEmails,
+  isValidEmailAddress,
+  normalizeEmailAddress,
+} from '../../services/emailService';
 import { CloudinaryUsageStats, fetchCloudinaryUsageDb } from '../../services/supabaseRepository';
+import { parseTelegramChatIds } from '../../services/telegramService';
+
+const CLOUD_USAGE_CACHE_TTL_MS = 60_000;
+const cloudUsageCache = new Map<string, { stats: CloudinaryUsageStats | null; fetchedAt: number }>();
 
 export interface SettingsModalProps {
   readonly isOpen: boolean;
@@ -46,6 +57,13 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     getPartnerName,
     addCustomMilestone,
     deleteCustomMilestone,
+    emailConfig,
+    updateEmailConfig,
+    sendTestEmail,
+    telegramConfig,
+    updateTelegramConfig,
+    sendTestTelegram,
+    discoverTelegramChats,
     showToast,
   } = useLoveApp();
 
@@ -58,6 +76,31 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [biometricCred, setBiometricCred] = useState<StoredBiometricCredential | null>(null);
   const [biometricBusy, setBiometricBusy] = useState(false);
+
+  const [emailA, setEmailA] = useState(emailConfig.emails?.gia_huy ?? '');
+  const [emailB, setEmailB] = useState(emailConfig.emails?.thanh_yen ?? '');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+
+  const [tgChatIdsInput, setTgChatIdsInput] = useState(() => telegramConfig.chatIds.join(', '));
+  const [tgDiscovering, setTgDiscovering] = useState(false);
+  const [tgTesting, setTgTesting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setEmailA(emailConfig.emails?.gia_huy ?? '');
+    setEmailB(emailConfig.emails?.thanh_yen ?? '');
+
+    setTgChatIdsInput(telegramConfig.chatIds.join(', '));
+  }, [emailConfig, isOpen, telegramConfig]);
+
+  const savedRecipients = useMemo(
+    () =>
+      getConfiguredRecipientEmails(emailConfig, {
+        partnerAName: getPartnerName('gia_huy'),
+        partnerBName: getPartnerName('thanh_yen'),
+      }),
+    [emailConfig, getPartnerName],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -78,10 +121,16 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
   useEffect(() => {
     if (!isOpen || !spaceId) return;
+    const cached = cloudUsageCache.get(spaceId);
+    if (cached && Date.now() - cached.fetchedAt < CLOUD_USAGE_CACHE_TTL_MS) {
+      setCloudUsage(cached.stats);
+      return;
+    }
     let cancelled = false;
     setLoadingCloudUsage(true);
     void fetchCloudinaryUsageDb(spaceId)
       .then((res) => {
+        cloudUsageCache.set(spaceId, { stats: res, fetchedAt: Date.now() });
         if (!cancelled) {
           setCloudUsage(res);
         }
@@ -101,6 +150,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     setLoadingCloudUsage(true);
     try {
       const res = await fetchCloudinaryUsageDb(spaceId);
+      cloudUsageCache.set(spaceId, { stats: res, fetchedAt: Date.now() });
       setCloudUsage(res);
     } finally {
       setLoadingCloudUsage(false);
@@ -521,10 +571,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             </span>
           </div>
 
-          <p className="text-xs leading-relaxed text-on-surface-variant">
-            Mở khóa nhanh bằng Face ID / Touch ID trên iPhone hoặc Vân tay / Khuôn mặt trên Android thay cho nhập mã PIN 4–6 số. Dữ liệu sinh trắc học được bảo vệ trực tiếp trong phần cứng điện thoại.
-          </p>
-
           {!biometricSupported ? (
             <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5 text-xs text-on-surface-variant">
               Thiết bị/trình duyệt hiện tại chưa hỗ trợ WebAuthn sinh trắc học hoặc chưa chạy qua HTTPS.
@@ -600,6 +646,229 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               </button>
             </div>
           )}
+        </div>
+
+        {/* 7. Automated Couple Emails (Recap & Expense Manager via Gmail Apps Script / Resend) */}
+        <div className="glass-card space-y-3 rounded-card p-5" data-testid="email-settings-section">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
+              <Mail className="h-4 w-4 text-primary" />
+              Email tự động
+            </h3>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                emailConfig.enabled && savedRecipients.length > 0
+                  ? 'bg-mint-soft/15 text-mint-soft'
+                  : 'bg-white/10 text-on-surface-variant'
+              }`}
+            >
+              {emailConfig.enabled && savedRecipients.length > 0
+                ? `Đang bật (${savedRecipients.length} email)`
+                : 'Chưa bật'}
+            </span>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleanA = normalizeEmailAddress(emailA);
+              const cleanB = normalizeEmailAddress(emailB);
+              if (cleanA && !isValidEmailAddress(cleanA)) {
+                showToast(`Email của ${getPartnerName('gia_huy')} chưa đúng định dạng.`, 'error');
+                return;
+              }
+              if (cleanB && !isValidEmailAddress(cleanB)) {
+                showToast(`Email của ${getPartnerName('thanh_yen')} chưa đúng định dạng.`, 'error');
+                return;
+              }
+              const hasAnyEmail = Boolean(cleanA || cleanB);
+              requireWriteAccess(() => {
+                updateEmailConfig({
+                  enabled: hasAnyEmail,
+                  emails: { gia_huy: cleanA, thanh_yen: cleanB },
+                  sendOnRecap: true,
+                  autoMonthEndRecap: true,
+                  sendOnExpenseAdded: true,
+                  sendOnExpenseSettled: true,
+                  timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+                });
+              });
+            }}
+            className="space-y-3"
+          >
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <label className="space-y-1 text-xs">
+                <span className="text-[11px] text-on-surface-variant">
+                  Email của {getPartnerName('gia_huy')}
+                </span>
+                <input
+                  type="email"
+                  value={emailA}
+                  onChange={(e) => setEmailA(e.target.value)}
+                  placeholder="giahuy@gmail.com"
+                  aria-label="Email của Gia Huy"
+                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1 text-xs">
+                <span className="text-[11px] text-on-surface-variant">
+                  Email của {getPartnerName('thanh_yen')}
+                </span>
+                <input
+                  type="email"
+                  value={emailB}
+                  onChange={(e) => setEmailB(e.target.value)}
+                  placeholder="thanhyen@gmail.com"
+                  aria-label="Email của Thanh Yên"
+                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-primary to-secondary px-4 text-xs font-semibold text-on-primary shadow transition hover:brightness-105"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Lưu cài đặt Email</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={sendingTestEmail || savedRecipients.length === 0}
+                onClick={() =>
+                  requireWriteAccess(async () => {
+                    setSendingTestEmail(true);
+                    try {
+                      await sendTestEmail();
+                    } finally {
+                      setSendingTestEmail(false);
+                    }
+                  })
+                }
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 text-xs font-semibold text-tertiary transition hover:bg-white/20 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{sendingTestEmail ? 'Đang gửi thử...' : 'Gửi thử ngay'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* 8. Automated Telegram Bot Notifications (Recap & Expense Manager) */}
+        <div className="glass-card space-y-3 rounded-card p-5" data-testid="telegram-settings-section">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-tertiary">
+              <Send className="h-4 w-4 text-primary" />
+              Telegram tự động
+            </h3>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                telegramConfig.enabled && telegramConfig.chatIds.length > 0
+                  ? 'bg-mint-soft/15 text-mint-soft'
+                  : 'bg-white/10 text-on-surface-variant'
+              }`}
+            >
+              {telegramConfig.enabled && telegramConfig.chatIds.length > 0
+                ? `Đang bật (${telegramConfig.chatIds.length} chat)`
+                : 'Chưa bật'}
+            </span>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsedIds = parseTelegramChatIds(tgChatIdsInput);
+              if (tgChatIdsInput.trim() && parsedIds.length === 0) {
+                showToast('Chat ID Telegram chưa hợp lệ (phải là dãy số, vd: 123456789).', 'error');
+                return;
+              }
+              requireWriteAccess(() => {
+                updateTelegramConfig({
+                  enabled: parsedIds.length > 0,
+                  chatIds: parsedIds,
+                  sendOnRecap: true,
+                  autoMonthEndRecap: true,
+                  sendOnExpenseAdded: true,
+                  sendOnExpenseSettled: true,
+                  timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+                });
+              });
+            }}
+            className="space-y-3"
+          >
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-on-surface-variant">
+                  Telegram Chat ID (nhập nhiều ID cách nhau dấu phẩy)
+                </span>
+                <button
+                  type="button"
+                  disabled={tgDiscovering}
+                  onClick={() =>
+                    requireWriteAccess(async () => {
+                      setTgDiscovering(true);
+                      try {
+                        const found = await discoverTelegramChats();
+                        if (found.length > 0) {
+                          const merged = parseTelegramChatIds([
+                            ...parseTelegramChatIds(tgChatIdsInput),
+                            ...found.map((c) => c.chatId),
+                          ]);
+                          setTgChatIdsInput(merged.join(', '));
+                        }
+                      } finally {
+                        setTgDiscovering(false);
+                      }
+                    })
+                  }
+                  className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 text-[10px] font-semibold text-primary transition hover:bg-primary/25 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${tgDiscovering ? 'animate-spin' : ''}`} />
+                  <span>{tgDiscovering ? 'Đang tìm...' : 'Tự lấy Chat ID'}</span>
+                </button>
+              </div>
+              <input
+                type="text"
+                value={tgChatIdsInput}
+                onChange={(e) => setTgChatIdsInput(e.target.value)}
+                placeholder="VD: 123456789 (hoặc nhắn /start cho Bot rồi bấm Tự lấy Chat ID)"
+                aria-label="Telegram Chat ID"
+                className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-primary to-secondary px-4 text-xs font-semibold text-on-primary shadow transition hover:brightness-105"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Lưu cài đặt Telegram</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={tgTesting || telegramConfig.chatIds.length === 0}
+                onClick={() =>
+                  requireWriteAccess(async () => {
+                    setTgTesting(true);
+                    try {
+                      await sendTestTelegram();
+                    } finally {
+                      setTgTesting(false);
+                    }
+                  })
+                }
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-4 text-xs font-semibold text-tertiary transition hover:bg-white/20 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{tgTesting ? 'Đang gửi thử...' : 'Gửi thử Telegram'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </GlassModal>

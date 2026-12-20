@@ -255,6 +255,28 @@ export interface DatePlanItem {
   updatedAt: string;
 }
 
+export interface EmailNotificationConfig {
+  enabled: boolean;
+  emails: Partial<Record<PersonaId, string>>;
+  sendOnRecap: boolean;
+  autoMonthEndRecap?: boolean;
+  sendOnExpenseAdded: boolean;
+  sendOnExpenseSettled: boolean;
+  lastAutoRecapMonth?: string; // YYYY-MM
+  timezoneOffsetMinutes?: number;
+}
+
+export interface TelegramNotificationConfig {
+  enabled: boolean;
+  chatIds: string[];
+  sendOnRecap: boolean;
+  autoMonthEndRecap?: boolean;
+  sendOnExpenseAdded: boolean;
+  sendOnExpenseSettled: boolean;
+  lastAutoRecapMonth?: string; // YYYY-MM
+  timezoneOffsetMinutes?: number;
+}
+
 export interface ThemeConfig {
   activeTheme: ThemeId;
   customBackgroundBase64?: string;
@@ -264,6 +286,8 @@ export interface ThemeConfig {
   enableParticles: boolean;
   particleEffect?: AmbientEffectType;
   expenses?: CoupleExpenseEntry[];
+  emailNotifications?: EmailNotificationConfig;
+  telegramNotifications?: TelegramNotificationConfig;
   chatCustomization?: ChatCustomizationConfig;
   deepTalkByDate?: Record<string, DailyDeepTalkEntry>;
   deepTalkReminder?: DeepTalkReminderConfig;

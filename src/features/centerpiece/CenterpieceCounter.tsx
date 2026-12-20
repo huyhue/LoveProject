@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   AlarmClock,
   CalendarHeart,
@@ -59,7 +59,7 @@ export interface CenterpieceCounterProps {
   readonly onOpenChat?: () => void;
 }
 
-export function CenterpieceCounter({
+export const CenterpieceCounter = memo(function CenterpieceCounter({
   startDate,
   customMilestones,
   todayNotes,
@@ -343,4 +343,4 @@ export function CenterpieceCounter({
       )}
     </section>
   );
-}
+});

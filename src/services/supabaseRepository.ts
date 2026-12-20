@@ -1228,6 +1228,135 @@ export async function invokeSendPushDb(
   };
 }
 
+export interface SendEmailRecipient {
+  email: string;
+  name?: string;
+}
+
+export interface SendEmailPayload {
+  spaceId: string;
+  eventType: string;
+  recipients: SendEmailRecipient[];
+  subject: string;
+  htmlContent: string;
+  textContent?: string;
+}
+
+export interface SendEmailResult {
+  ok: boolean;
+  sentCount: number;
+  provider?: 'webhook' | 'resend' | 'brevo';
+  messageId?: string;
+  error?: string;
+}
+
+export async function invokeSendEmailDb(
+  passcodeHash: string,
+  payload: SendEmailPayload,
+): Promise<SendEmailResult> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as Partial<SendEmailResult> & {
+    error?: string;
+  };
+  if (!response.ok || !data.ok) {
+    throw new Error(data.error || `Không thể gửi email (${response.status})`);
+  }
+
+  return {
+    ok: Boolean(data.ok),
+    sentCount: data.sentCount ?? payload.recipients.length,
+    provider: data.provider,
+    messageId: data.messageId,
+  };
+}
+
+export interface SendTelegramPayload {
+  spaceId: string;
+  eventType?: string;
+  chatIds: string[];
+  text: string;
+}
+
+export interface SendTelegramResult {
+  ok: boolean;
+  sentCount: number;
+  error?: string;
+}
+
+export interface DiscoveredTelegramChat {
+  chatId: string;
+  label: string;
+  type: string;
+}
+
+export async function invokeSendTelegramDb(
+  passcodeHash: string,
+  payload: SendTelegramPayload,
+): Promise<SendTelegramResult> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/send-telegram`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify({
+      action: 'send',
+      ...payload,
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as Partial<SendTelegramResult> & {
+    error?: string;
+  };
+  if (!response.ok || !data.ok) {
+    throw new Error(data.error || `Không thể gửi Telegram (${response.status})`);
+  }
+
+  return {
+    ok: Boolean(data.ok),
+    sentCount: data.sentCount ?? payload.chatIds.length,
+  };
+}
+
+export async function discoverTelegramChatsDb(
+  passcodeHash: string,
+  spaceId: string,
+): Promise<DiscoveredTelegramChat[]> {
+  const response = await fetch(`${SUPABASE_URL}/functions/v1/send-telegram`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      'x-passcode-hash': passcodeHash,
+    },
+    body: JSON.stringify({
+      spaceId,
+      action: 'discover_chats',
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    ok?: boolean;
+    chats?: DiscoveredTelegramChat[];
+    error?: string;
+  };
+  if (!response.ok || !data.ok) {
+    throw new Error(data.error || `Không thể lấy Chat ID từ Telegram (${response.status})`);
+  }
+
+  return data.chats ?? [];
+}
+
 function isMissingOptionalTableError(message: string, tableName: string): boolean {
   return (
     message.includes(tableName) &&

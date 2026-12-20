@@ -1,22 +1,40 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Heart } from 'lucide-react';
-import { FloatingDock } from './components/layout/FloatingDock';
 import { AmbientBackground } from './components/layout/AmbientBackground';
+import { FloatingDock } from './components/layout/FloatingDock';
 import { TopBar } from './components/layout/TopBar';
 import { ToastBanner } from './components/ui/ToastBanner';
 import { AuthGateProvider, useAuthGate } from './context/AuthGateContext';
 import { LoveAppProvider, useLoveApp } from './context/LoveAppContext';
 import { CenterpieceCounter } from './features/centerpiece/CenterpieceCounter';
-import { ChatDrawer } from './features/chat/ChatDrawer';
-import { DailyCarePanel } from './features/daily-care/DailyCarePanel';
-import { MemoryJarPanel } from './features/memory-jar/MemoryJarPanel';
-import { MusicThemePanel } from './features/music-player/MusicThemePanel';
-import { SpaceAlbumModal } from './features/music-player/SpaceAlbumModal';
 import { PasscodeModal } from './features/settings/PasscodeModal';
-import { SettingsModal } from './features/settings/SettingsModal';
-import { ShareTargetModal } from './features/share/ShareTargetModal';
-import { DecisionWheelModal } from './features/wheel/DecisionWheelModal';
 import { resolveCoupleAtmosphere } from './services/moodAtmosphereService';
+import { ActivePanel } from './types/app';
+
+const DailyCarePanel = lazy(() =>
+  import('./features/daily-care/DailyCarePanel').then((m) => ({ default: m.DailyCarePanel })),
+);
+const DecisionWheelModal = lazy(() =>
+  import('./features/wheel/DecisionWheelModal').then((m) => ({ default: m.DecisionWheelModal })),
+);
+const MusicThemePanel = lazy(() =>
+  import('./features/music-player/MusicThemePanel').then((m) => ({ default: m.MusicThemePanel })),
+);
+const SpaceAlbumModal = lazy(() =>
+  import('./features/music-player/SpaceAlbumModal').then((m) => ({ default: m.SpaceAlbumModal })),
+);
+const MemoryJarPanel = lazy(() =>
+  import('./features/memory-jar/MemoryJarPanel').then((m) => ({ default: m.MemoryJarPanel })),
+);
+const SettingsModal = lazy(() =>
+  import('./features/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+const ChatDrawer = lazy(() =>
+  import('./features/chat/ChatDrawer').then((m) => ({ default: m.ChatDrawer })),
+);
+const ShareTargetModal = lazy(() =>
+  import('./features/share/ShareTargetModal').then((m) => ({ default: m.ShareTargetModal })),
+);
 
 function LoveSpaceShell() {
   const { isUnlocked, activePersona, openPasscodeModal, lock } = useAuthGate();
@@ -42,6 +60,7 @@ function LoveSpaceShell() {
     nextDatePlan,
     nudgePulseAt,
     nextTrack,
+    incomingShare,
     toast,
     dismissToast,
     getPartnerName,
@@ -51,10 +70,15 @@ function LoveSpaceShell() {
   const todayNotes = state.dailyLogs[todayKey]?.notes ?? [];
   const partnerPersona = activePersona === 'gia_huy' ? 'thanh_yen' : 'gia_huy';
   const isPartnerOnline = onlinePersonas.includes(partnerPersona);
-  const coupleAtmosphere = resolveCoupleAtmosphere({
-    myMood: myChatMood,
-    partnerMood: partnerChatMood,
-  });
+
+  const coupleAtmosphere = useMemo(
+    () =>
+      resolveCoupleAtmosphere({
+        myMood: myChatMood,
+        partnerMood: partnerChatMood,
+      }),
+    [myChatMood, partnerChatMood],
+  );
 
   useEffect(() => {
     if (!nudgePulseAt) return;
@@ -62,6 +86,73 @@ function LoveSpaceShell() {
     const timer = window.setTimeout(() => setShowNudgeBurst(false), 2600);
     return () => window.clearTimeout(timer);
   }, [nudgePulseAt]);
+
+  // Warm up secondary chunks gently during browser idle time so opening panels feels instant
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const prefetch = () => {
+      void import('./features/chat/ChatDrawer');
+      void import('./features/daily-care/DailyCarePanel');
+    };
+    if (win.requestIdleCallback) {
+      const id = win.requestIdleCallback(prefetch, { timeout: 2500 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleClosePanel = useCallback(() => setActivePanel('none'), [setActivePanel]);
+  const handleToggleChat = useCallback(
+    () => setActivePanel(activePanel === 'chat' ? 'none' : 'chat'),
+    [activePanel, setActivePanel],
+  );
+  const handleOpenSettings = useCallback(() => setActivePanel('settings'), [setActivePanel]);
+  const handleOpenDailyCare = useCallback(
+    () => openFeaturePanel('daily_care', 'today'),
+    [openFeaturePanel],
+  );
+  const handleOpenDeepTalk = useCallback(
+    () => openFeaturePanel('daily_care', 'deep_talk'),
+    [openFeaturePanel],
+  );
+  const handleOpenReminders = useCallback(
+    () => openFeaturePanel('daily_care', 'reminders'),
+    [openFeaturePanel],
+  );
+  const handleOpenDatePlanner = useCallback(
+    () => openFeaturePanel('daily_care', 'date_plan'),
+    [openFeaturePanel],
+  );
+  const handleOpenWheel = useCallback(() => openFeaturePanel('wheel'), [openFeaturePanel]);
+  const handleOpenWatchParty = useCallback(
+    () => openFeaturePanel('music_watch', 'movie'),
+    [openFeaturePanel],
+  );
+  const handleOpenChat = useCallback(() => setActivePanel('chat'), [setActivePanel]);
+
+  const handleSelectDockPanel = useCallback(
+    (panel: ActivePanel) => {
+      if (activePanel === panel) {
+        setActivePanel('none');
+        return;
+      }
+      if (panel === 'daily_care') {
+        openFeaturePanel('daily_care', 'today');
+      } else if (panel === 'music_watch') {
+        openFeaturePanel('music_watch', 'music');
+      } else if (panel === 'memory_jar') {
+        openFeaturePanel('memory_jar', 'memories');
+      } else {
+        openFeaturePanel(panel);
+      }
+    },
+    [activePanel, openFeaturePanel, setActivePanel],
+  );
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden">
@@ -79,8 +170,8 @@ function LoveSpaceShell() {
         isPartnerOnline={isPartnerOnline}
         onOpenUnlock={openPasscodeModal}
         onLock={lock}
-        onOpenChat={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
-        onOpenSettings={() => setActivePanel('settings')}
+        onOpenChat={handleToggleChat}
+        onOpenSettings={handleOpenSettings}
       />
 
       <main className="relative z-10 flex flex-1 flex-col">
@@ -97,33 +188,19 @@ function LoveSpaceShell() {
           activePersona={activePersona}
           now={now}
           getPartnerName={getPartnerName}
-          onOpenDailyCare={() => openFeaturePanel('daily_care', 'today')}
-          onOpenDeepTalk={() => openFeaturePanel('daily_care', 'deep_talk')}
-          onOpenReminders={() => openFeaturePanel('daily_care', 'reminders')}
-          onOpenDatePlanner={() => openFeaturePanel('daily_care', 'date_plan')}
-          onOpenWheel={() => openFeaturePanel('wheel')}
-          onOpenWatchParty={() => openFeaturePanel('music_watch', 'movie')}
-          onOpenChat={() => setActivePanel('chat')}
+          onOpenDailyCare={handleOpenDailyCare}
+          onOpenDeepTalk={handleOpenDeepTalk}
+          onOpenReminders={handleOpenReminders}
+          onOpenDatePlanner={handleOpenDatePlanner}
+          onOpenWheel={handleOpenWheel}
+          onOpenWatchParty={handleOpenWatchParty}
+          onOpenChat={handleOpenChat}
         />
       </main>
 
       <FloatingDock
         activePanel={activePanel}
-        onSelectPanel={(panel) => {
-          if (activePanel === panel) {
-            setActivePanel('none');
-            return;
-          }
-          if (panel === 'daily_care') {
-            openFeaturePanel('daily_care', 'today');
-          } else if (panel === 'music_watch') {
-            openFeaturePanel('music_watch', 'music');
-          } else if (panel === 'memory_jar') {
-            openFeaturePanel('memory_jar', 'memories');
-          } else {
-            openFeaturePanel(panel);
-          }
-        }}
+        onSelectPanel={handleSelectDockPanel}
         trackTitle={activeTrack?.title ?? 'Hơn Cả Yêu – Đức Phúc'}
         isYouTubePlaying={youtubePlayer.isPlaying}
         hasActiveWatchParty={Boolean(watchParty || shortFeedSync)}
@@ -131,48 +208,45 @@ function LoveSpaceShell() {
         onNextTrack={nextTrack}
       />
 
-      <DailyCarePanel
-        isOpen={activePanel === 'daily_care'}
-        initialTab={
-          activeSubTab === 'reminders' ||
-          activeSubTab === 'date_plan' ||
-          activeSubTab === 'expenses' ||
-          activeSubTab === 'history' ||
-          activeSubTab === 'deep_talk'
-            ? activeSubTab
-            : 'today'
-        }
-        onClose={() => setActivePanel('none')}
-      />
-      <DecisionWheelModal
-        isOpen={activePanel === 'wheel'}
-        onClose={() => setActivePanel('none')}
-      />
-      <MusicThemePanel
-        isOpen={activePanel === 'music_watch'}
-        initialTab={
-          activeSubTab === 'movie' || activeSubTab === 'shorts' ? activeSubTab : 'music'
-        }
-        onClose={() => setActivePanel('none')}
-      />
-      <SpaceAlbumModal
-        isOpen={activePanel === 'space_album'}
-        onClose={() => setActivePanel('none')}
-      />
-      <MemoryJarPanel
-        isOpen={activePanel === 'memory_jar'}
-        initialTab={activeSubTab === 'love_jar' ? 'love_jar' : 'memories'}
-        onClose={() => setActivePanel('none')}
-      />
-      <SettingsModal
-        isOpen={activePanel === 'settings'}
-        onClose={() => setActivePanel('none')}
-      />
-      <ChatDrawer
-        isOpen={activePanel === 'chat'}
-        onClose={() => setActivePanel('none')}
-      />
-      <ShareTargetModal />
+      <Suspense fallback={null}>
+        {activePanel === 'daily_care' && (
+          <DailyCarePanel
+            isOpen
+            initialTab={
+              activeSubTab === 'reminders' ||
+              activeSubTab === 'date_plan' ||
+              activeSubTab === 'expenses' ||
+              activeSubTab === 'history' ||
+              activeSubTab === 'deep_talk'
+                ? activeSubTab
+                : 'today'
+            }
+            onClose={handleClosePanel}
+          />
+        )}
+        {activePanel === 'wheel' && <DecisionWheelModal isOpen onClose={handleClosePanel} />}
+        {activePanel === 'music_watch' && (
+          <MusicThemePanel
+            isOpen
+            initialTab={
+              activeSubTab === 'movie' || activeSubTab === 'shorts' ? activeSubTab : 'music'
+            }
+            onClose={handleClosePanel}
+          />
+        )}
+        {activePanel === 'space_album' && <SpaceAlbumModal isOpen onClose={handleClosePanel} />}
+        {activePanel === 'memory_jar' && (
+          <MemoryJarPanel
+            isOpen
+            initialTab={activeSubTab === 'love_jar' ? 'love_jar' : 'memories'}
+            onClose={handleClosePanel}
+          />
+        )}
+        {activePanel === 'settings' && <SettingsModal isOpen onClose={handleClosePanel} />}
+        {activePanel === 'chat' && <ChatDrawer isOpen onClose={handleClosePanel} />}
+        {incomingShare !== null && <ShareTargetModal />}
+      </Suspense>
+
       <PasscodeModal />
 
       {showNudgeBurst && (
