@@ -108,6 +108,51 @@ describe('AdminApp Integration Flow', () => {
           );
         }
 
+        if (url.endsWith('/api/admin/analytics')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              analytics: {
+                monthlySeries: [
+                  {
+                    monthKey: '2026-11',
+                    label: '11/26',
+                    messages: 30,
+                    memories: 5,
+                    mediaCount: 4,
+                    mediaBytes: 204800,
+                    expensesAmount: 800000,
+                  },
+                  {
+                    monthKey: '2026-12',
+                    label: '12/26',
+                    messages: 45,
+                    memories: 8,
+                    mediaCount: 6,
+                    mediaBytes: 307200,
+                    expensesAmount: 1200000,
+                  },
+                ],
+                dailyActivity30d: [],
+                expenseCategories: [
+                  { category: 'food', amount: 1500000 },
+                  { category: 'date', amount: 500000 },
+                ],
+                recentActivity: [
+                  {
+                    id: 'act-1',
+                    admin_email: 'admin@love.vn',
+                    action: 'UPDATE_SPACE',
+                    target_resource: 'couple_spaces:space-1',
+                    created_at: '2026-12-20T09:00:00Z',
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
         if (url.endsWith('/api/admin/health')) {
           return new Response(
             JSON.stringify({
@@ -300,11 +345,13 @@ describe('AdminApp Integration Flow', () => {
       submitBtn.click();
     });
 
-    // 2. Dashboard KPI
+    // 2. Dashboard KPI & Analytics
     await vi.waitFor(() => {
       expect(container.textContent).toContain('Tổng quan hệ thống');
       expect(container.textContent).toContain('42');
       expect(container.textContent).toContain('Postgres');
+      expect(container.textContent).toContain('Hoạt động & Chi tiêu 6 tháng');
+      expect(container.textContent).toContain('Hoạt động Admin gần nhất');
     });
 
     // 3. Navigate to Spaces & Reset PIN
@@ -387,6 +434,47 @@ describe('AdminApp Integration Flow', () => {
     await vi.waitFor(() => {
       expect(container.textContent).toContain('RESET_PASSCODE');
       expect(container.textContent).toContain('admin@love.vn');
+    });
+
+    // 6. Open Audit Log Slide-over JSON Inspector
+    const auditRow = Array.from(container.querySelectorAll('tbody tr')).find((tr) =>
+      tr.textContent?.includes('RESET_PASSCODE'),
+    ) as HTMLTableRowElement | undefined;
+    expect(auditRow).toBeTruthy();
+    await act(async () => {
+      auditRow!.click();
+    });
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Chi tiết JSON (details)');
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    await vi.waitFor(() => {
+      expect(container.textContent).not.toContain('Chi tiết JSON (details)');
+    });
+
+    // 7. Toggle Dark/Light CRM theme & open Command Palette via Ctrl+K
+    const themeBtn = container.querySelector(
+      'button[aria-label="Chuyển giao diện Sáng/Tối"]',
+    ) as HTMLButtonElement;
+    expect(themeBtn).toBeTruthy();
+    await act(async () => {
+      themeBtn.click();
+    });
+    expect(container.querySelector('.admin-theme-light')).toBeTruthy();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    });
+    await vi.waitFor(() => {
+      expect(container.querySelector('div[aria-label="Bảng lệnh nhanh Admin"]')).toBeTruthy();
+    });
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    await vi.waitFor(() => {
+      expect(container.querySelector('div[aria-label="Bảng lệnh nhanh Admin"]')).toBeNull();
     });
   });
 });

@@ -2,9 +2,14 @@ import { spawn } from 'node:child_process';
 
 const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
+const spawnOptions = {
+  stdio: 'inherit',
+  shell: process.platform === 'win32',
+};
+
 const procs = [
-  spawn(npmCmd, ['run', 'dev:web'], { stdio: 'inherit' }),
-  spawn(npmCmd, ['run', 'dev:api'], { stdio: 'inherit' }),
+  spawn(npmCmd, ['run', 'dev:web'], spawnOptions),
+  spawn(npmCmd, ['run', 'dev:api'], spawnOptions),
 ];
 
 function shutdown(signal) {

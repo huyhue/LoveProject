@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { FolderHeart, RefreshCw, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, FolderHeart, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { formatStorageSize } from '../../services/albumMediaService';
-import { AdminContentResource, createAdminApiClient } from '../services/adminApiClient';
+import { AdminConfirmDialog } from '../components/AdminConfirmDialog';
+import { AdminColumn, AdminDataTable } from '../components/AdminDataTable';
+import { AdminSlideOverDrawer } from '../components/AdminSlideOverDrawer';
+import { useAdminToast } from '../components/AdminToastProvider';
+import {
+  AdminContentResource,
+  AdminSpaceSummary,
+  createAdminApiClient,
+} from '../services/adminApiClient';
 
 export interface ContentModerationPageProps {
   readonly accessToken: string;
@@ -23,22 +31,49 @@ export function ContentModerationPage({
   isSuperAdmin,
 }: ContentModerationPageProps) {
   const [resource, setResource] = useState<AdminContentResource>('memories');
+  const [spaces, setSpaces] = useState<AdminSpaceSummary[]>([]);
+  const [spaceIdFilter, setSpaceIdFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [items, setItems] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [previewItem, setPreviewItem] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { showToast } = useAdminToast();
 
   const limit = 20;
+
+  useEffect(() => {
+    let active = true;
+    void createAdminApiClient(accessToken)
+      .listSpaces()
+      .then((res) => {
+        if (active) setSpaces(res.spaces);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [accessToken]);
 
   const loadItems = useCallback(async () => {
     setLoading(true);
     setNotice(null);
     try {
       const api = createAdminApiClient(accessToken);
-      const res = await api.listContent(resource, { page, limit });
+      const res = await api.listContent(resource, {
+        page,
+        limit,
+        spaceId: spaceIdFilter || undefined,
+      });
       setItems(res.items);
       setTotal(res.total);
+      setSelectedIds(new Set());
     } catch (err) {
       setNotice({
         type: 'error',
@@ -47,29 +82,133 @@ export function ContentModerationPage({
     } finally {
       setLoading(false);
     }
-  }, [accessToken, page, resource]);
+  }, [accessToken, page, resource, spaceIdFilter]);
 
   useEffect(() => {
     void loadItems();
   }, [loadItems]);
 
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((item) => JSON.stringify(item).toLowerCase().includes(q));
+  }, [items, searchQuery]);
+
   const handleDelete = async (id: string) => {
     if (!isSuperAdmin) return;
     setNotice(null);
+    setDeleting(true);
     try {
       const api = createAdminApiClient(accessToken);
       await api.deleteContentItem(resource, id);
       setNotice({ type: 'success', text: `Đã xóa mục ${id}` });
+      showToast({ type: 'success', title: 'Đã xóa bản ghi', description: `${resource} · ${id}` });
+      setPendingDeleteId(null);
+      if (String(previewItem?.id ?? '') === id) setPreviewItem(null);
       await loadItems();
     } catch (err) {
-      setNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Xóa mục thất bại.',
-      });
+      const message = err instanceof Error ? err.message : 'Xóa mục thất bại.';
+      setNotice({ type: 'error', text: message });
+      showToast({ type: 'error', title: 'Xóa thất bại', description: message });
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const handleBulkDelete = async () => {
+    if (!isSuperAdmin || selectedIds.size === 0) return;
+    setNotice(null);
+    setDeleting(true);
+    try {
+      const api = createAdminApiClient(accessToken);
+      const ids = Array.from(selectedIds);
+      const res = await api.bulkDeleteContentItems(resource, ids);
+      setNotice({ type: 'success', text: `Đã xóa ${res.deletedCount} mục khỏi ${resource}` });
+      showToast({
+        type: 'success',
+        title: `Đã xóa hàng loạt ${res.deletedCount} mục`,
+        description: resource,
+      });
+      setPendingBulkDelete(false);
+      setSelectedIds(new Set());
+      await loadItems();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Xóa hàng loạt thất bại.';
+      setNotice({ type: 'error', text: message });
+      showToast({ type: 'error', title: 'Xóa hàng loạt thất bại', description: message });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const columns: ReadonlyArray<AdminColumn<Record<string, unknown>>> = [
+    {
+      id: 'title',
+      header: 'Nội dung',
+      render: (item) => {
+        const id = String(item.id ?? '');
+        const title = String(
+          item.title || item.content || item.label || item.caption || item.storage_path || id,
+        );
+        const sizeBytes = Number(item.file_size_bytes ?? 0);
+        return (
+          <div className="max-w-md">
+            <p className="truncate font-medium text-tertiary">{title}</p>
+            <p className="truncate text-[11px] text-on-surface-variant">
+              ID: {id}
+              {sizeBytes > 0 ? ` · ${formatStorageSize(sizeBytes)}` : ''}
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      id: 'created_at',
+      header: 'Thời gian',
+      sortable: true,
+      sortValue: (item) => String(item.created_at ?? ''),
+      render: (item) => (
+        <span className="tabular-nums text-[11px] text-on-surface-variant">
+          {item.created_at ? new Date(String(item.created_at)).toLocaleString('vi-VN') : '—'}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      render: (item) => {
+        const id = String(item.id ?? '');
+        return (
+          <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setPreviewItem(item)}
+              aria-label={`Xem ${id}`}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 text-[11px] text-tertiary hover:bg-white/15"
+            >
+              <Eye className="h-3 w-3 text-primary" />
+              <span>Xem</span>
+            </button>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setPendingDeleteId(id)}
+                aria-label={`Xóa ${id}`}
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/10 px-2.5 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Xóa</span>
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const previewMediaUrl = String(previewItem?.media_url ?? previewItem?.image_url ?? '');
+  const previewMediaType = String(previewItem?.media_type ?? '');
 
   return (
     <div className="space-y-4" data-testid="admin-content-page">
@@ -110,6 +249,38 @@ export function ContentModerationPage({
         ))}
       </div>
 
+      {/* Filter Toolbar */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[220px] flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-on-surface-variant" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm trong danh sách hiện tại..."
+            aria-label="Tìm nội dung"
+            className="min-h-[36px] w-full rounded-full border border-white/15 bg-black/35 pl-9 pr-3 text-xs text-tertiary placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          />
+        </div>
+
+        <select
+          value={spaceIdFilter}
+          onChange={(e) => {
+            setSpaceIdFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Lọc theo không gian"
+          className="min-h-[36px] rounded-full border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
+        >
+          <option value="">Tất cả không gian</option>
+          {spaces.map((sp) => (
+            <option key={sp.id} value={sp.id}>
+              {sp.partner_a_name} &amp; {sp.partner_b_name}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {notice && (
         <div
           role="status"
@@ -123,86 +294,96 @@ export function ContentModerationPage({
         </div>
       )}
 
-      {items.length === 0 ? (
-        <div className="glass-card rounded-card p-6 text-center text-xs text-on-surface-variant">
-          {loading ? 'Đang tải dữ liệu...' : 'Chưa có bản ghi nào trong mục này.'}
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {items.map((item) => {
-            const id = String(item.id ?? '');
-            const title = String(
-              item.title ??
-                item.label ??
-                item.content ??
-                item.caption ??
-                item.album_name ??
-                id,
-            );
-            const sub = String(
-              item.place_name ??
-                item.sender ??
-                item.author ??
-                item.category ??
-                item.media_type ??
-                item.created_at ??
-                '',
-            );
-            const sizeBytes = Number(item.size_bytes ?? 0);
+      <AdminDataTable
+        rows={filteredItems}
+        columns={columns}
+        getRowId={(item) => String(item.id ?? '')}
+        loading={loading && items.length === 0}
+        selectable={isSuperAdmin}
+        selectedIds={selectedIds}
+        onChangeSelectedIds={setSelectedIds}
+        renderBulkActions={(selectedCount, clearSelection) => (
+          <>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] text-tertiary"
+            >
+              Bỏ chọn
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingBulkDelete(true)}
+              className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-400"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Xóa {selectedCount} mục</span>
+            </button>
+          </>
+        )}
+        emptyTitle="Chưa có bản ghi nào trong mục này"
+        emptyDescription="Thử đổi bộ lọc không gian hoặc chọn loại nội dung khác."
+        onRowClick={(item) => setPreviewItem(item)}
+        page={page}
+        pageSize={limit}
+        total={total}
+        onPageChange={setPage}
+      />
 
-            return (
-              <div
-                key={id}
-                className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-card p-3.5 text-xs"
-              >
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="truncate font-semibold text-tertiary">{title}</p>
-                  <p className="truncate text-[11px] text-on-surface-variant">
-                    ID: {id} · {sub}
-                    {sizeBytes > 0 ? ` · ${formatStorageSize(sizeBytes)}` : ''}
-                  </p>
-                </div>
-
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(id)}
-                    aria-label={`Xóa ${id}`}
-                    className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/10 px-3 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>Xóa</span>
-                  </button>
+      {/* Slide-over Media & JSON Preview */}
+      <AdminSlideOverDrawer
+        open={Boolean(previewItem)}
+        title={`Chi tiết ${resource}`}
+        subtitle={previewItem ? `ID: ${String(previewItem.id ?? '')}` : undefined}
+        onClose={() => setPreviewItem(null)}
+      >
+        {previewItem && (
+          <div className="space-y-4 text-xs">
+            {previewMediaUrl && (
+              <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/40 p-2">
+                {previewMediaType === 'video' ? (
+                  <video src={previewMediaUrl} controls className="max-h-72 w-full rounded-xl" />
+                ) : (
+                  <img
+                    src={previewMediaUrl}
+                    alt="Preview"
+                    className="max-h-72 w-full rounded-xl object-contain"
+                  />
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
+            )}
 
-      <div className="flex items-center justify-between text-xs text-on-surface-variant">
-        <span>
-          Trang {page} / {totalPages}
-        </span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded-full border border-white/15 bg-white/5 px-3 py-1 disabled:opacity-40"
-          >
-            Trang trước
-          </button>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-full border border-white/15 bg-white/5 px-3 py-1 disabled:opacity-40"
-          >
-            Trang sau
-          </button>
-        </div>
-      </div>
+            <div className="rounded-xl border border-white/10 bg-black/30 p-4">
+              <p className="mb-2 font-semibold text-tertiary">Metadata bản ghi</p>
+              <pre className="max-h-[50vh] overflow-auto rounded-lg bg-black/40 p-3 font-mono text-[11px] text-on-surface-variant">
+                {JSON.stringify(previewItem, null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+      </AdminSlideOverDrawer>
+
+      <AdminConfirmDialog
+        open={Boolean(pendingDeleteId)}
+        title="Xác nhận xóa bản ghi?"
+        description={`Bạn sắp xóa mục ${pendingDeleteId ?? ''} khỏi ${resource}. Hành động này sẽ được ghi vào Audit Logs và không thể hoàn tác.`}
+        confirmLabel="Xóa vĩnh viễn"
+        loading={deleting}
+        onCancel={() => setPendingDeleteId(null)}
+        onConfirm={() => {
+          if (pendingDeleteId) void handleDelete(pendingDeleteId);
+        }}
+      />
+
+      <AdminConfirmDialog
+        open={pendingBulkDelete}
+        title={`Xác nhận xóa ${selectedIds.size} mục?`}
+        description={`Bạn sắp xóa hàng loạt ${selectedIds.size} bản ghi khỏi ${resource}. Nếu là album_media, tệp trên Cloudinary cũng sẽ bị xóa đồng bộ.`}
+        confirmLabel="Xóa hàng loạt"
+        loading={deleting}
+        onCancel={() => setPendingBulkDelete(false)}
+        onConfirm={() => void handleBulkDelete()}
+      />
     </div>
   );
 }

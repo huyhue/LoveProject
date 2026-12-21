@@ -69,6 +69,35 @@ export interface AdminAuditLogRow {
   created_at: string;
 }
 
+export interface AdminMonthlyPoint {
+  monthKey: string;
+  label: string;
+  messages: number;
+  memories: number;
+  mediaCount: number;
+  mediaBytes: number;
+  expensesAmount: number;
+}
+
+export interface AdminDailyActivityPoint {
+  date: string;
+  messages: number;
+  memories: number;
+}
+
+export interface AdminAnalyticsResponse {
+  monthlySeries: AdminMonthlyPoint[];
+  dailyActivity30d: AdminDailyActivityPoint[];
+  expenseCategories: Array<{ category: string; amount: number }>;
+  recentActivity: Array<{
+    id: string;
+    admin_email: string;
+    action: string;
+    target_resource: string | null;
+    created_at: string;
+  }>;
+}
+
 async function requestJson<T>(
   accessToken: string,
   path: string,
@@ -95,6 +124,11 @@ export function createAdminApiClient(accessToken: string) {
     getHealth: () => requestJson<{ ok: boolean; health: AdminHealthResponse }>(accessToken, '/api/admin/health'),
     getOverview: () =>
       requestJson<{ ok: boolean; overview: AdminOverviewStats }>(accessToken, '/api/admin/overview'),
+    getAnalytics: () =>
+      requestJson<{ ok: boolean; analytics: AdminAnalyticsResponse }>(
+        accessToken,
+        '/api/admin/analytics',
+      ),
     listSpaces: () =>
       requestJson<{ ok: boolean; spaces: AdminSpaceSummary[] }>(accessToken, '/api/admin/spaces'),
     getSpaceDetail: (spaceId: string) =>
@@ -143,6 +177,12 @@ export function createAdminApiClient(accessToken: string) {
         accessToken,
         `/api/admin/content/${resource}/${id}`,
         { method: 'DELETE' },
+      ),
+    bulkDeleteContentItems: (resource: AdminContentResource, ids: string[]) =>
+      requestJson<{ ok: boolean; deletedCount: number; deletedIds: string[] }>(
+        accessToken,
+        `/api/admin/content/${resource}/bulk-delete`,
+        { method: 'POST', body: JSON.stringify({ ids }) },
       ),
     getExpenseSummary: (spaceId: string, month?: string) => {
       const qs = new URLSearchParams({ spaceId });

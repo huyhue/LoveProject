@@ -4,10 +4,14 @@ import { getAdminEnv } from './config/env';
 import { createHttpRouter } from './lib/httpRouter';
 import { requireAdmin } from './middleware/requireAdmin';
 import { handleListAuditLogs } from './routes/audit';
-import { handleDeleteContentItem, handleListContent } from './routes/content';
+import {
+  handleBulkDeleteContent,
+  handleDeleteContentItem,
+  handleListContent,
+} from './routes/content';
 import { handleExportExpenses, handleGetExpenseSummary } from './routes/expenses';
 import { handleTestNotification, handleTriggerCron } from './routes/notify';
-import { handleGetHealth, handleGetOverview } from './routes/overview';
+import { handleGetAnalytics, handleGetHealth, handleGetOverview } from './routes/overview';
 import {
   handleGetSpaceDetail,
   handleListSpaces,
@@ -22,6 +26,7 @@ export function createAdminApiRouter() {
 
   router.get('/api/admin/health', handleGetHealth);
   router.get('/api/admin/overview', handleGetOverview);
+  router.get('/api/admin/analytics', handleGetAnalytics);
 
   router.get('/api/admin/spaces', handleListSpaces);
   router.get('/api/admin/spaces/:id', handleGetSpaceDetail);
@@ -29,6 +34,7 @@ export function createAdminApiRouter() {
   router.post('/api/admin/spaces/:id/reset-passcode', handleResetSpacePasscode);
 
   router.get('/api/admin/content/:resource', handleListContent);
+  router.post('/api/admin/content/:resource/bulk-delete', handleBulkDeleteContent);
   router.delete('/api/admin/content/:resource/:id', handleDeleteContentItem);
 
   router.get('/api/admin/expenses/summary', handleGetExpenseSummary);

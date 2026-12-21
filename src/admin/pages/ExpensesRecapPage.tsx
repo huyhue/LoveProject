@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Download, RefreshCw, Scale, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, RefreshCw, Scale, Search, Wallet } from 'lucide-react';
 import {
   ExpenseMonthlySummary,
   formatVnd,
@@ -8,6 +8,7 @@ import {
 } from '../../services/expenseService';
 import { getLocalMonthKey } from '../../services/recapService';
 import { CoupleExpenseEntry } from '../../types/app';
+import { useAdminToast } from '../components/AdminToastProvider';
 import { AdminSpaceSummary, createAdminApiClient } from '../services/adminApiClient';
 
 export interface ExpensesRecapPageProps {
@@ -24,6 +25,10 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [payerFilter, setPayerFilter] = useState<'all' | 'gia_huy' | 'thanh_yen'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const { showToast } = useAdminToast();
 
   useEffect(() => {
     let active = true;
@@ -88,12 +93,34 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
       a.download = `expenses-${monthKey || 'all'}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
+      showToast({
+        type: 'success',
+        title: `Đã xuất file ${format.toUpperCase()}`,
+        description: `expenses-${monthKey || 'all'}.${format}`,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xuất dữ liệu thất bại.');
+      const msg = err instanceof Error ? err.message : 'Xuất dữ liệu thất bại.';
+      setError(msg);
+      showToast({ type: 'error', title: 'Xuất file thất bại', description: msg });
     } finally {
       setExporting(false);
     }
   };
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (categoryFilter && item.category !== categoryFilter) return false;
+      if (payerFilter !== 'all' && item.paidBy !== payerFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        String(item.merchantName ?? '')
+          .toLowerCase()
+          .includes(q)
+      );
+    });
+  }, [items, categoryFilter, payerFilter, searchQuery]);
 
   return (
     <div className="space-y-5" data-testid="admin-expenses-page">
@@ -225,13 +252,53 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px] flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-on-surface-variant" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm tên khoản chi hoặc địa điểm..."
+            aria-label="Tìm khoản chi tiêu"
+            className="min-h-[34px] w-full rounded-full border border-white/15 bg-black/35 pl-9 pr-3 text-xs text-tertiary placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          />
+        </div>
+
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          aria-label="Lọc danh mục chi tiêu"
+          className="min-h-[34px] rounded-full border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
+        >
+          <option value="">Tất cả danh mục</option>
+          <option value="food">Ăn uống</option>
+          <option value="date">Hẹn hò</option>
+          <option value="travel">Du lịch</option>
+          <option value="home">Nhà cửa</option>
+          <option value="gift">Quà tặng</option>
+          <option value="other">Khác</option>
+        </select>
+
+        <select
+          value={payerFilter}
+          onChange={(e) => setPayerFilter(e.target.value as 'all' | 'gia_huy' | 'thanh_yen')}
+          aria-label="Lọc người thanh toán"
+          className="min-h-[34px] rounded-full border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
+        >
+          <option value="all">Cả 2 người trả</option>
+          <option value="gia_huy">{partnerNames.a} trả</option>
+          <option value="thanh_yen">{partnerNames.b} trả</option>
+        </select>
+      </div>
+
       <div className="space-y-2">
-        {items.length === 0 ? (
+        {filteredItems.length === 0 ? (
           <div className="glass-card rounded-card p-6 text-center text-xs text-on-surface-variant">
-            Không có khoản chi nào trong tháng {monthKey}.
+            Không có khoản chi nào phù hợp bộ lọc trong tháng {monthKey}.
           </div>
         ) : (
-          items.map((item) => {
+          filteredItems.map((item) => {
             const cat = getExpenseCategoryMeta(item.category);
             return (
               <div

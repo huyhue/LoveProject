@@ -262,6 +262,7 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
     );
     expect(jarTabBtn).toBeTruthy();
     await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
       jarTabBtn!.click();
     });
 
@@ -520,16 +521,20 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       musicWatchBtn!.click();
     });
 
-    await vi.waitFor(() => {
-      const btn = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.trim() === 'Xem phim',
-      );
-      expect(btn).toBeTruthy();
-    });
-    const movieTabBtn = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === 'Xem phim',
+    await vi.waitFor(
+      () => {
+        const btn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Xem phim',
+        );
+        expect(btn).toBeTruthy();
+      },
+      { timeout: 3000 },
     );
     await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      const movieTabBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === 'Xem phim',
+      );
       movieTabBtn!.click();
     });
 

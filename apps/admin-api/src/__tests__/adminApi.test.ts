@@ -58,6 +58,10 @@ const mockState = vi.hoisted(() => ({
   secretUpdates: [] as Record<string, unknown>[],
 }));
 
+vi.mock('../services/cloudinaryAdmin', () => ({
+  destroyCloudinaryAssetAdmin: vi.fn(async () => ({ ok: true })),
+}));
+
 vi.mock('../lib/supabaseAdmin', () => ({
   isSupabaseAdminConfigured: () => mockState.configured,
   getSupabaseAdminClient: () => ({
@@ -88,6 +92,60 @@ vi.mock('../lib/supabaseAdmin', () => ({
             mockState.auditInserts.push(payload);
             return { error: mockState.auditInsertError };
           },
+          select: () => ({
+            order: () => ({
+              limit: async () => ({
+                data: [
+                  {
+                    id: 'log-1',
+                    admin_email: 'admin@love.vn',
+                    action: 'UPDATE_SPACE',
+                    target_resource: 'couple_spaces:space-1',
+                    created_at: new Date().toISOString(),
+                  },
+                ],
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'love_chat_messages' || table === 'memories') {
+        const nowIso = new Date().toISOString();
+        return {
+          select: () => ({
+            gte: async () => ({ data: [{ created_at: nowIso }], error: null }),
+            in: async (_col: string, ids: string[]) => ({
+              data: ids.map((id) => ({ id, space_id: 'space-1' })),
+              error: null,
+            }),
+          }),
+          delete: () => ({
+            in: async () => ({ error: null }),
+          }),
+        };
+      }
+      if (table === 'album_media') {
+        const nowIso = new Date().toISOString();
+        return {
+          select: () => ({
+            gte: async () => ({
+              data: [{ created_at: nowIso, file_size_bytes: 1024 }],
+              error: null,
+            }),
+            in: async (_col: string, ids: string[]) => ({
+              data: ids.map((id) => ({
+                id,
+                space_id: 'space-1',
+                storage_path: `love/pic-${id}`,
+                media_type: 'image',
+              })),
+              error: null,
+            }),
+          }),
+          delete: () => ({
+            in: async () => ({ error: null }),
+          }),
         };
       }
       if (table === 'couple_spaces') {
@@ -100,6 +158,8 @@ vi.mock('../lib/supabaseAdmin', () => ({
                 error: mockState.spaceDetail ? null : { message: 'Not found' },
               }),
             }),
+            then: (resolve: (val: { data: unknown[]; error: null }) => void) =>
+              resolve({ data: mockState.spaceDetail ? [mockState.spaceDetail] : [], error: null }),
           }),
           update: (patch: Record<string, unknown>) => {
             mockState.spaceUpdates.push(patch);
@@ -141,6 +201,8 @@ import {
   handleUpdateSpace,
 } from '../routes/spaces';
 import { handleExportExpenses, handleGetExpenseSummary } from '../routes/expenses';
+import { handleGetAnalytics } from '../routes/overview';
+import { handleBulkDeleteContent } from '../routes/content';
 
 function createMockCtx(overrides: Partial<RouteContext> = {}): {
   ctx: RouteContext;
@@ -414,6 +476,54 @@ describe('Admin API Backend', () => {
       await handleExportExpenses(jsonCall.ctx);
       expect(jsonCall.getHeaders()['content-type']).toContain('application/json');
       expect(jsonCall.getBodyJson<{ items: unknown[] }>().items).toHaveLength(1);
+    });
+  });
+
+  describe('analytics & bulk-delete routes', () => {
+    it('computes 6-month analytics, 30-day series, categories, and recent activity', async () => {
+      const call = createMockCtx();
+      await handleGetAnalytics(call.ctx);
+      expect(call.getStatus()).toBe(200);
+      const body = call.getBodyJson<{
+        ok: boolean;
+        analytics: {
+          monthlySeries: unknown[];
+          dailyActivity30d: unknown[];
+          expenseCategories: Array<{ category: string; amount: number }>;
+          recentActivity: unknown[];
+        };
+      }>();
+      expect(body.ok).toBe(true);
+      expect(body.analytics.monthlySeries).toHaveLength(6);
+      expect(body.analytics.dailyActivity30d).toHaveLength(30);
+      expect(body.analytics.expenseCategories[0]).toEqual({ category: 'food', amount: 120000 });
+      expect(body.analytics.recentActivity).toHaveLength(1);
+    });
+
+    it('validates bulk-delete ids, enforces super_admin, deletes media, and logs audit', async () => {
+      const emptyCall = createMockCtx({
+        params: { resource: 'album_media' },
+        adminUser: { userId: 'admin-1', email: 'admin@love.vn', role: 'super_admin' },
+        body: { ids: [] },
+      });
+      await expect(handleBulkDeleteContent(emptyCall.ctx)).rejects.toMatchObject({ status: 400 });
+
+      const bulkCall = createMockCtx({
+        params: { resource: 'album_media' },
+        adminUser: { userId: 'admin-1', email: 'admin@love.vn', role: 'super_admin' },
+        body: { ids: ['m-1', 'm-2'] },
+      });
+      await handleBulkDeleteContent(bulkCall.ctx);
+      expect(bulkCall.getStatus()).toBe(200);
+      expect(bulkCall.getBodyJson()).toEqual({
+        ok: true,
+        deletedCount: 2,
+        deletedIds: ['m-1', 'm-2'],
+      });
+      expect(mockState.auditInserts[0]).toMatchObject({
+        action: 'BULK_DELETE_MEDIA',
+        target_resource: 'album_media:bulk(2)',
+      });
     });
   });
 });

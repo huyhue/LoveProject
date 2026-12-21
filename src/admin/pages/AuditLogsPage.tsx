@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, ScrollText } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, ScrollText, Search } from 'lucide-react';
+import { AdminColumn, AdminDataTable } from '../components/AdminDataTable';
+import { AdminSlideOverDrawer } from '../components/AdminSlideOverDrawer';
 import { AdminAuditLogRow, createAdminApiClient } from '../services/adminApiClient';
 
 export interface AuditLogsPageProps {
@@ -12,6 +14,8 @@ const ACTION_FILTERS = [
   'RESET_PASSCODE',
   'DELETE_MEDIA',
   'DELETE_CONTENT',
+  'BULK_DELETE_MEDIA',
+  'BULK_DELETE_CONTENT',
   'TEST_NOTIFICATION',
   'TRIGGER_CRON',
 ];
@@ -21,6 +25,8 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [actionFilter, setActionFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLog, setSelectedLog] = useState<AdminAuditLogRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +55,67 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
     void loadLogs();
   }, [loadLogs]);
 
-  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const filteredLogs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter(
+      (log) =>
+        log.admin_email.toLowerCase().includes(q) ||
+        log.action.toLowerCase().includes(q) ||
+        String(log.target_resource ?? '')
+          .toLowerCase()
+          .includes(q),
+    );
+  }, [logs, searchQuery]);
+
+  const columns: ReadonlyArray<AdminColumn<AdminAuditLogRow>> = [
+    {
+      id: 'action',
+      header: 'Hành động',
+      sortable: true,
+      sortValue: (row) => row.action,
+      render: (row) => (
+        <span className="inline-block rounded-full bg-primary/20 px-2.5 py-0.5 text-[10px] font-semibold text-primary">
+          {row.action}
+        </span>
+      ),
+    },
+    {
+      id: 'admin_email',
+      header: 'Quản trị viên',
+      sortable: true,
+      sortValue: (row) => row.admin_email,
+      render: (row) => <span className="font-medium text-tertiary">{row.admin_email}</span>,
+    },
+    {
+      id: 'target_resource',
+      header: 'Tài nguyên',
+      render: (row) => (
+        <span className="text-[11px] text-secondary">{row.target_resource || '—'}</span>
+      ),
+    },
+    {
+      id: 'details',
+      header: 'Chi tiết',
+      render: (row) => (
+        <code className="block max-w-[260px] truncate font-mono text-[10px] text-on-surface-variant">
+          {JSON.stringify(row.details ?? {})}
+        </code>
+      ),
+    },
+    {
+      id: 'created_at',
+      header: 'Thời gian',
+      align: 'right',
+      sortable: true,
+      sortValue: (row) => row.created_at,
+      render: (row) => (
+        <span className="tabular-nums text-[11px] text-on-surface-variant">
+          {new Date(row.created_at).toLocaleString('vi-VN')}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-4" data-testid="admin-audit-page">
@@ -62,6 +128,18 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-on-surface-variant" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm email admin / tài nguyên..."
+              aria-label="Tìm nhật ký Audit"
+              className="min-h-[34px] rounded-full border border-white/15 bg-black/35 pl-9 pr-3 text-xs text-tertiary placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            />
+          </div>
+
           <select
             value={actionFilter}
             onChange={(e) => {
@@ -98,61 +176,61 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
         </div>
       )}
 
-      {logs.length === 0 ? (
-        <div className="glass-card rounded-card p-6 text-center text-xs text-on-surface-variant">
-          {loading ? 'Đang tải nhật ký...' : 'Chưa có nhật ký thao tác nào.'}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {logs.map((log) => (
-            <div key={log.id} className="glass-card rounded-card p-3.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-primary/20 px-2.5 py-0.5 text-[10px] font-semibold text-primary">
-                    {log.action}
-                  </span>
-                  <span className="font-medium text-tertiary">{log.admin_email}</span>
-                  {log.target_resource && (
-                    <span className="text-[11px] text-secondary">{log.target_resource}</span>
-                  )}
-                </div>
-                <span className="tabular-nums text-[11px] text-on-surface-variant">
-                  {new Date(log.created_at).toLocaleString('vi-VN')}
-                </span>
-              </div>
-              {Object.keys(log.details ?? {}).length > 0 && (
-                <pre className="mt-2 overflow-x-auto rounded-xl bg-black/40 p-2 font-mono text-[10px] text-on-surface-variant">
-                  {JSON.stringify(log.details, null, 2)}
-                </pre>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      <AdminDataTable
+        rows={filteredLogs}
+        columns={columns}
+        getRowId={(row) => row.id}
+        loading={loading && logs.length === 0}
+        emptyTitle="Chưa có nhật ký thao tác nào"
+        emptyDescription="Các thao tác cập nhật không gian, reset PIN, xóa nội dung hoặc chạy Cron sẽ được ghi tại đây."
+        onRowClick={(row) => setSelectedLog(row)}
+        page={page}
+        pageSize={limit}
+        total={total}
+        onPageChange={setPage}
+      />
 
-      <div className="flex items-center justify-between text-xs text-on-surface-variant">
-        <span>
-          Trang {page} / {totalPages}
-        </span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="rounded-full border border-white/15 bg-white/5 px-3 py-1 disabled:opacity-40"
-          >
-            Trang trước
-          </button>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-            className="rounded-full border border-white/15 bg-white/5 px-3 py-1 disabled:opacity-40"
-          >
-            Trang sau
-          </button>
-        </div>
-      </div>
+      {/* Slide-over JSON Inspector */}
+      <AdminSlideOverDrawer
+        open={Boolean(selectedLog)}
+        title={selectedLog ? `Audit Log · ${selectedLog.action}` : ''}
+        subtitle={
+          selectedLog
+            ? `${selectedLog.admin_email} · ${new Date(selectedLog.created_at).toLocaleString('vi-VN')}`
+            : undefined
+        }
+        onClose={() => setSelectedLog(null)}
+      >
+        {selectedLog && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-black/30 p-4">
+              <div className="flex justify-between gap-2">
+                <span className="text-on-surface-variant">Action</span>
+                <span className="font-semibold text-primary">{selectedLog.action}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-on-surface-variant">Admin Email</span>
+                <span className="text-tertiary">{selectedLog.admin_email}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-on-surface-variant">Target Resource</span>
+                <span className="text-secondary">{selectedLog.target_resource || '—'}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-on-surface-variant">Target Space ID</span>
+                <span className="font-mono text-tertiary">{selectedLog.target_space_id || '—'}</span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-black/30 p-4">
+              <p className="mb-2 font-semibold text-tertiary">Chi tiết JSON (details)</p>
+              <pre className="max-h-[50vh] overflow-auto rounded-lg bg-black/40 p-3 font-mono text-[11px] text-on-surface-variant">
+                {JSON.stringify(selectedLog.details ?? {}, null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+      </AdminSlideOverDrawer>
     </div>
   );
 }

@@ -200,3 +200,46 @@ input[type='range'].warm-slider::-moz-range-thumb {
 .leaflet-control-attribution a {
   color: #f6c28b !important;
 }
+
+/* Scoped Light CRM mode for /admin */
+.admin-theme-light {
+  background-color: #f6f2f4 !important;
+  color: #24151b !important;
+}
+
+.admin-theme-light aside,
+.admin-theme-light header {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(36, 21, 27, 0.1) !important;
+}
+
+.admin-theme-light .glass-card {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(36, 21, 27, 0.1) !important;
+  box-shadow: 0 4px 20px rgba(36, 21, 27, 0.06) !important;
+}
+
+.admin-theme-light .text-tertiary {
+  color: #24151b !important;
+}
+
+.admin-theme-light .text-on-surface-variant {
+  color: #6b5660 !important;
+}
+
+.admin-theme-light .bg-black\/25,
+.admin-theme-light .bg-black\/30,
+.admin-theme-light .bg-black\/35,
+.admin-theme-light .bg-black\/40 {
+  background-color: #f3edf0 !important;
+  color: #24151b !important;
+}
+
+.admin-theme-light .border-white\/10,
+.admin-theme-light .border-white\/15 {
+  border-color: rgba(36, 21, 27, 0.12) !important;
+}
+
+.admin-theme-light thead {
+  background-color: rgba(246, 242, 244, 0.96) !important;
+}

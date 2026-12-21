@@ -102,3 +102,59 @@ export async function handleDeleteContentItem(ctx: RouteContext): Promise<void> 
     ...(cloudinaryDestroy ? { cloudinaryDestroy } : {}),
   });
 }
+
+export async function handleBulkDeleteContent(ctx: RouteContext): Promise<void> {
+  const adminUser = requireSuperAdmin(ctx);
+  const resource = assertAllowedResource(ctx.params.resource);
+  const body = (ctx.body ?? {}) as { ids?: unknown };
+  const rawIds = Array.isArray(body.ids) ? body.ids : [];
+  const ids = Array.from(
+    new Set(rawIds.map((item) => String(item ?? '').trim()).filter(Boolean)),
+  ).slice(0, 50);
+
+  if (ids.length === 0) {
+    throw new HttpError(400, 'Danh sách ids cần xóa không được trống.');
+  }
+
+  const admin = getSupabaseAdminClient();
+  const { data: existingRows, error: fetchErr } = await admin
+    .from(resource)
+    .select('*')
+    .in('id', ids);
+
+  if (fetchErr) {
+    throw new HttpError(500, fetchErr.message);
+  }
+
+  const rows = existingRows ?? [];
+  if (resource === 'album_media') {
+    await Promise.all(
+      rows.map(async (row) => {
+        const publicId = String((row as { storage_path?: string }).storage_path ?? '');
+        const mediaType =
+          (row as { media_type?: string }).media_type === 'video' ? 'video' : 'image';
+        if (publicId) {
+          await destroyCloudinaryAssetAdmin(publicId, mediaType);
+        }
+      }),
+    );
+  }
+
+  const { error: delErr } = await admin.from(resource).delete().in('id', ids);
+  if (delErr) {
+    throw new HttpError(500, delErr.message);
+  }
+
+  await recordAdminAuditLog({
+    adminUser,
+    action: resource === 'album_media' ? 'BULK_DELETE_MEDIA' : 'BULK_DELETE_CONTENT',
+    targetResource: `${resource}:bulk(${ids.length})`,
+    details: { ids, deletedCount: rows.length },
+  });
+
+  sendJson(ctx.res, 200, {
+    ok: true,
+    deletedCount: rows.length,
+    deletedIds: ids,
+  });
+}
