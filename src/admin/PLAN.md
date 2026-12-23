@@ -90,26 +90,26 @@
 ---
 
 ## Phase 10: Gemini AI Backend Gateway & Trợ lý CRM Copilot
-- [ ] **10.1. Cấu hình Gemini Backend (`apps/admin-api/src/config/env.ts`, `services/geminiAdmin.ts`)**
+- [x] **10.1. Cấu hình Gemini Backend (`apps/admin-api/src/config/env.ts`, `services/geminiAdmin.ts`)**
   - Thêm `GEMINI_API_KEY` và `GEMINI_MODEL` vào `apps/admin-api/.env.example` & `env.ts`; xây dựng `services/geminiAdmin.ts` gọi Google Gemini REST API (`generateContent` + JSON Schema) an toàn phía server.
   - Bổ sung trạng thái `geminiConfigured` vào `GET /api/admin/health` và hiển thị trên Service Health Monitor.
-- [ ] **10.2. Backend AI Copilot Route (`apps/admin-api/src/routes/ai.ts`)**
+- [x] **10.2. Backend AI Copilot Route (`apps/admin-api/src/routes/ai.ts`)**
   - Triển khai `POST /api/admin/ai/copilot` nhận câu hỏi của Admin kèm ngữ cảnh số liệu hiện tại, trả về câu trả lời + gợi ý thao tác nhanh, và ghi Audit Log `AI_COPILOT_QUERY`.
-- [ ] **10.3. Giao diện `AdminAiCopilotDrawer.tsx` trên `AdminLayout.tsx`**
+- [x] **10.3. Giao diện `AdminAiCopilotDrawer.tsx` trên `AdminLayout.tsx`**
   - Thêm nút **"AI Copilot"** trên Topbar (kèm phím tắt `Ctrl+J` & mục trong Command Palette) để mở khung chat Gemini AI mọi lúc trong trang Admin.
 
 ## Phase 11: Gemini AI Phân tích Dữ liệu, Chi tiêu & Tạo Recap
-- [ ] **11.1. AI Executive Insights trên `AdminDashboardPage.tsx`**
+- [x] **11.1. AI Executive Insights trên `AdminDashboardPage.tsx`**
   - Thêm endpoint `POST /api/admin/ai/insights` và nút **"Phân tích AI"** trên Dashboard để Gemini tóm tắt xu hướng 6 tháng / 30 ngày, chỉ ra điểm bất thường và đề xuất hành động.
-- [ ] **11.2. AI Tư vấn Chi tiêu & Soạn Monthly Recap trên `ExpensesRecapPage.tsx`**
+- [x] **11.2. AI Tư vấn Chi tiêu & Soạn Monthly Recap trên `ExpensesRecapPage.tsx`**
   - Thêm endpoint `POST /api/admin/ai/expense-advice` giúp Gemini phân tích cơ cấu chi tiêu tháng của cặp đôi, gợi ý cân đối ngân sách và tự động soạn bản nháp Monthly Recap ấm áp.
 
 ## Phase 12: Gemini AI Kiểm duyệt, Audit Bảo mật & Soạn Thông báo
-- [ ] **12.1. AI Content Moderation trên `ContentModerationPage.tsx`**
+- [x] **12.1. AI Content Moderation trên `ContentModerationPage.tsx`**
   - Thêm endpoint `POST /api/admin/ai/moderate` để Gemini rà soát nhanh danh sách `memories`, `love_chat_messages`, `love_jar_slips`, gắn nhãn an toàn/nhạy cảm hoặc gợi ý tóm tắt.
-- [ ] **12.2. AI Security Audit Reviewer trên `AuditLogsPage.tsx`**
+- [x] **12.2. AI Security Audit Reviewer trên `AuditLogsPage.tsx`**
   - Thêm endpoint `POST /api/admin/ai/audit-summary` để Gemini phân tích nhật ký `admin_audit_logs`, cảnh báo thao tác rủi ro cao (Reset PIN, Bulk Delete) và tóm tắt báo cáo phiên làm việc.
-- [ ] **12.3. AI Notification Composer trên `NotificationsCronPage.tsx`**
+- [x] **12.3. AI Notification Composer trên `NotificationsCronPage.tsx`**
   - Thêm endpoint `POST /api/admin/ai/compose-notification` giúp Gemini viết nhanh nội dung lời nhắc Deep Talk, thông báo kỷ niệm hoặc tin nhắn test cho Email, Telegram và Web Push.
 
 ## Phase 13: Kiểm thử & Nghiệm thu Tích hợp Gemini AI

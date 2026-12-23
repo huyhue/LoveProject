@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, ScrollText, Search } from 'lucide-react';
+import { RefreshCw, ScrollText, Search, ShieldAlert, Sparkles } from 'lucide-react';
 import { AdminColumn, AdminDataTable } from '../components/AdminDataTable';
 import { AdminSlideOverDrawer } from '../components/AdminSlideOverDrawer';
+import { useAdminToast } from '../components/AdminToastProvider';
 import { AdminAuditLogRow, createAdminApiClient } from '../services/adminApiClient';
 
 export interface AuditLogsPageProps {
@@ -29,6 +30,14 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
   const [selectedLog, setSelectedLog] = useState<AdminAuditLogRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [aiReviewing, setAiReviewing] = useState(false);
+  const [aiReview, setAiReview] = useState<{
+    summary: string;
+    highRiskAlerts: string[];
+    recommendations: string[];
+    model: string;
+  } | null>(null);
+  const { showToast } = useAdminToast();
 
   const limit = 25;
 
@@ -54,6 +63,25 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
   useEffect(() => {
     void loadLogs();
   }, [loadLogs]);
+
+  const handleRunAiAudit = async () => {
+    if (aiReviewing) return;
+    setAiReviewing(true);
+    try {
+      const api = createAdminApiClient(accessToken);
+      const res = await api.getAiAuditSummary(logs);
+      setAiReview({ ...res.review, model: res.model });
+      showToast({ type: 'success', title: 'Gemini đã rà soát xong nhật ký Audit' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Rà soát Audit AI thất bại',
+        description: err instanceof Error ? err.message : 'Lỗi kết nối Gemini API.',
+      });
+    } finally {
+      setAiReviewing(false);
+    }
+  };
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -158,6 +186,16 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
 
           <button
             type="button"
+            disabled={aiReviewing}
+            onClick={() => void handleRunAiAudit()}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-primary/35 bg-primary/15 px-3 text-xs font-medium text-primary hover:bg-primary/25 disabled:opacity-50"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${aiReviewing ? 'animate-pulse' : ''}`} />
+            <span>{aiReviewing ? 'Đang rà soát...' : 'Rà soát Bảo mật AI'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void loadLogs()}
             className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-white/15 bg-white/10 px-3 text-xs text-tertiary"
           >
@@ -173,6 +211,35 @@ export function AuditLogsPage({ accessToken }: AuditLogsPageProps) {
           className="rounded-2xl border border-rose-400/35 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200"
         >
           {error}
+        </div>
+      )}
+
+      {aiReview && (
+        <div className="glass-card space-y-2.5 rounded-card border border-primary/30 bg-primary/5 p-4 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+              <ShieldAlert className="h-4 w-4" />
+              <span>AI Security Audit Reviewer ({aiReview.model})</span>
+            </span>
+          </div>
+          <p className="text-tertiary">{aiReview.summary}</p>
+          {aiReview.highRiskAlerts.length > 0 && (
+            <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3">
+              <p className="font-semibold text-amber-200">Cảnh báo rủi ro cao</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-100">
+                {aiReview.highRiskAlerts.map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {aiReview.recommendations.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-on-surface-variant">
+              {aiReview.recommendations.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

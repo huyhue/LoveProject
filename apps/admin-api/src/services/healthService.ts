@@ -1,5 +1,6 @@
 import { getSupabaseAdminClient, isSupabaseAdminConfigured } from '../lib/supabaseAdmin';
 import { fetchCloudinaryUsageAdmin, isCloudinaryConfigured } from './cloudinaryAdmin';
+import { isGeminiAdminConfigured } from './geminiAdmin';
 
 export interface AdminHealthStatus {
   backendOk: boolean;
@@ -12,6 +13,7 @@ export interface AdminHealthStatus {
     cloudinary: boolean;
     vapidConfiguredInSpaces: boolean;
     cronConfiguredInSpaces: boolean;
+    geminiConfigured: boolean;
   };
 }
 
@@ -58,6 +60,7 @@ export async function getAdminSystemHealth(): Promise<AdminHealthStatus> {
       cloudinary: isCloudinaryConfigured(),
       vapidConfiguredInSpaces,
       cronConfiguredInSpaces,
+      geminiConfigured: isGeminiAdminConfigured(),
     },
   };
 }

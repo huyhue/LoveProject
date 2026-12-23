@@ -3,6 +3,15 @@ import { pathToFileURL } from 'node:url';
 import { getAdminEnv } from './config/env';
 import { createHttpRouter } from './lib/httpRouter';
 import { requireAdmin } from './middleware/requireAdmin';
+import {
+  handleAiAuditSummary,
+  handleAiComposeNotification,
+  handleAiCopilot,
+  handleAiExpenseAdvice,
+  handleAiInsights,
+  handleAiModerate,
+  handleAiSendTelegram,
+} from './routes/ai';
 import { handleListAuditLogs } from './routes/audit';
 import {
   handleBulkDeleteContent,
@@ -44,6 +53,13 @@ export function createAdminApiRouter() {
   router.post('/api/admin/cron/run', handleTriggerCron);
 
   router.get('/api/admin/audit-logs', handleListAuditLogs);
+  router.post('/api/admin/ai/copilot', handleAiCopilot);
+  router.post('/api/admin/ai/insights', handleAiInsights);
+  router.post('/api/admin/ai/expense-advice', handleAiExpenseAdvice);
+  router.post('/api/admin/ai/moderate', handleAiModerate);
+  router.post('/api/admin/ai/audit-summary', handleAiAuditSummary);
+  router.post('/api/admin/ai/compose-notification', handleAiComposeNotification);
+  router.post('/api/admin/ai/send-telegram', handleAiSendTelegram);
 
   return router;
 }

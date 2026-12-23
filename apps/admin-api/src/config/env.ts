@@ -41,6 +41,9 @@ export interface AdminEnvConfig {
   cloudinaryCloudName: string;
   cloudinaryApiKey: string;
   cloudinaryApiSecret: string;
+  geminiApiKey: string;
+  geminiModel: string;
+  adminTelegramChatId: string;
 }
 
 export function getAdminEnv(): AdminEnvConfig {
@@ -57,5 +60,8 @@ export function getAdminEnv(): AdminEnvConfig {
     cloudinaryCloudName: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
     cloudinaryApiKey: (process.env.CLOUDINARY_API_KEY || '').trim(),
     cloudinaryApiSecret: (process.env.CLOUDINARY_API_SECRET || '').trim(),
+    geminiApiKey: (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim(),
+    geminiModel: (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(),
+    adminTelegramChatId: (process.env.ADMIN_TELEGRAM_CHAT_ID || '8723839660').trim(),
   };
 }

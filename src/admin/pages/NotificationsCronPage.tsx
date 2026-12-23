@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, Mail, Play, RefreshCw, Send } from 'lucide-react';
+import { Bell, Copy, Mail, Play, RefreshCw, Send, Sparkles } from 'lucide-react';
+import { useAdminToast } from '../components/AdminToastProvider';
 import {
   AdminSpaceDetail,
   AdminSpaceSummary,
@@ -21,6 +22,16 @@ export function NotificationsCronPage({
   const [remindersCount, setRemindersCount] = useState(0);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [aiTopic, setAiTopic] = useState('Lời nhắc Deep Talk buổi tối 20:30');
+  const [aiChannel, setAiChannel] = useState<'push' | 'telegram' | 'email'>('push');
+  const [aiComposing, setAiComposing] = useState(false);
+  const [aiDraft, setAiDraft] = useState<{
+    title: string;
+    message: string;
+    ctaHint: string;
+    model: string;
+  } | null>(null);
+  const { showToast } = useAdminToast();
 
   const loadSpaceData = useCallback(
     async (spaceId: string) => {
@@ -85,6 +96,33 @@ export function NotificationsCronPage({
       });
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleComposeAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (aiComposing) return;
+    setAiComposing(true);
+    try {
+      const api = createAdminApiClient(accessToken);
+      const coupleNames = detail
+        ? `${detail.partner_a_name} & ${detail.partner_b_name}`
+        : undefined;
+      const res = await api.composeNotificationWithAi({
+        topic: aiTopic,
+        channel: aiChannel,
+        coupleNames,
+      });
+      setAiDraft({ ...res.draft, model: res.model });
+      showToast({ type: 'success', title: 'Gemini đã soạn xong thông báo' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Soạn thông báo AI thất bại',
+        description: err instanceof Error ? err.message : 'Lỗi gọi Gemini API.',
+      });
+    } finally {
+      setAiComposing(false);
     }
   };
 
@@ -256,6 +294,101 @@ export function NotificationsCronPage({
           </div>
         </div>
       )}
+
+      {/* AI Notification Composer */}
+      <form
+        onSubmit={handleComposeAi}
+        className="glass-card space-y-3 rounded-card border border-primary/25 p-5 text-xs"
+      >
+        <div className="flex items-center gap-2 text-sm font-semibold text-tertiary">
+          <Sparkles className="h-4 w-4 text-primary" />
+          <span>AI Notification Composer (Gemini)</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={aiTopic}
+            onChange={(e) => setAiTopic(e.target.value)}
+            placeholder="Nhập chủ đề thông báo (vd: Kỷ niệm 300 ngày yêu)..."
+            aria-label="Chủ đề thông báo AI"
+            className="min-h-[36px] min-w-[220px] flex-1 rounded-full border border-white/15 bg-black/35 px-3.5 text-xs text-tertiary focus:border-primary focus:outline-none"
+          />
+          <select
+            value={aiChannel}
+            onChange={(e) => setAiChannel(e.target.value as 'push' | 'telegram' | 'email')}
+            aria-label="Kênh thông báo AI"
+            className="min-h-[36px] rounded-full border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
+          >
+            <option value="push">Web Push</option>
+            <option value="telegram">Telegram</option>
+            <option value="email">Email</option>
+          </select>
+          <button
+            type="submit"
+            disabled={aiComposing}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-on-primary transition hover:opacity-90 disabled:opacity-50"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${aiComposing ? 'animate-pulse' : ''}`} />
+            <span>{aiComposing ? 'Đang soạn...' : 'Soạn bằng Gemini'}</span>
+          </button>
+        </div>
+
+        {aiDraft && (
+          <div className="rounded-xl border border-white/10 bg-black/30 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-tertiary">{aiDraft.title}</p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void createAdminApiClient(accessToken)
+                      .sendAiToTelegram({
+                        title: aiDraft.title,
+                        message: aiDraft.message,
+                        spaceId: selectedId || undefined,
+                      })
+                      .then((res) =>
+                        showToast({
+                          type: 'success',
+                          title: `Đã gửi Telegram (${res.chatId})`,
+                        }),
+                      )
+                      .catch((err) =>
+                        showToast({
+                          type: 'error',
+                          title: 'Gửi Telegram thất bại',
+                          description: err instanceof Error ? err.message : 'Lỗi kết nối',
+                        }),
+                      );
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/15 px-2.5 py-1 text-[11px] text-primary hover:bg-primary/25"
+                >
+                  <Send className="h-3 w-3" />
+                  <span>Gửi Telegram</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(`${aiDraft.title}\n${aiDraft.message}`);
+                    showToast({ type: 'success', title: 'Đã copy nội dung thông báo' });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-tertiary hover:bg-white/15"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy</span>
+                </button>
+              </div>
+            </div>
+            <p className="whitespace-pre-wrap text-on-surface-variant">{aiDraft.message}</p>
+            {aiDraft.ctaHint && (
+              <p className="text-[11px] text-primary">
+                CTA: {aiDraft.ctaHint} · {aiDraft.model}
+              </p>
+            )}
+          </div>
+        )}
+      </form>
     </div>
   );
 }

@@ -203,6 +203,8 @@ import {
 import { handleExportExpenses, handleGetExpenseSummary } from '../routes/expenses';
 import { handleGetAnalytics } from '../routes/overview';
 import { handleBulkDeleteContent } from '../routes/content';
+import { handleAiCopilot, handleAiExpenseAdvice, handleAiInsights } from '../routes/ai';
+import * as geminiAdmin from '../services/geminiAdmin';
 
 function createMockCtx(overrides: Partial<RouteContext> = {}): {
   ctx: RouteContext;
@@ -524,6 +526,81 @@ describe('Admin API Backend', () => {
         action: 'BULK_DELETE_MEDIA',
         target_resource: 'album_media:bulk(2)',
       });
+    });
+
+    it('runs AI Copilot query with context snapshot and logs AI_COPILOT_QUERY', async () => {
+      const spy = vi.spyOn(geminiAdmin, 'callGeminiAdmin').mockResolvedValueOnce({
+        text: JSON.stringify({
+          answer: 'Hệ thống đang có 1 không gian hoạt động ổn định.',
+          suggestedActions: [{ label: 'Xem Tổng quan', section: 'overview' }],
+        }),
+        model: 'gemini-2.5-flash',
+      });
+
+      const call = createMockCtx({
+        adminUser: { userId: 'admin-1', email: 'admin@love.vn', role: 'super_admin' },
+        body: { question: 'Tóm tắt hệ thống', activeSection: 'overview' },
+      });
+      await handleAiCopilot(call.ctx);
+      expect(call.getStatus()).toBe(200);
+      expect(call.getBodyJson()).toMatchObject({
+        ok: true,
+        answer: 'Hệ thống đang có 1 không gian hoạt động ổn định.',
+        model: 'gemini-2.5-flash',
+      });
+      expect(mockState.auditInserts[0]).toMatchObject({
+        action: 'AI_COPILOT_QUERY',
+      });
+      spy.mockRestore();
+    });
+
+    it('runs AI insights and AI expense advice routes and logs audit', async () => {
+      const spy = vi
+        .spyOn(geminiAdmin, 'callGeminiAdmin')
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            summary: 'Hoạt động tăng trưởng ổn định.',
+            highlights: ['Tin nhắn tăng 20%'],
+            anomalies: [],
+            recommendations: ['Bật thêm nhắc nhở tối'],
+          }),
+          model: 'gemini-2.5-flash',
+        })
+        .mockResolvedValueOnce({
+          text: JSON.stringify({
+            budgetAnalysis: 'Chi tiêu ăn uống hợp lý.',
+            savingTips: ['Nấu ăn cuối tuần'],
+            monthlyRecapDraft: 'Tháng 12 thật ấm áp bên nhau!',
+          }),
+          model: 'gemini-2.5-flash',
+        });
+
+      const insightsCall = createMockCtx({
+        adminUser: { userId: 'admin-1', email: 'admin@love.vn', role: 'super_admin' },
+        body: { monthlySeries: [{ monthKey: '2026-12', messages: 10 }] },
+      });
+      await handleAiInsights(insightsCall.ctx);
+      expect(insightsCall.getStatus()).toBe(200);
+      expect(insightsCall.getBodyJson<{ insights: { summary: string } }>().insights.summary).toBe(
+        'Hoạt động tăng trưởng ổn định.',
+      );
+
+      const adviceCall = createMockCtx({
+        adminUser: { userId: 'admin-1', email: 'admin@love.vn', role: 'super_admin' },
+        body: { spaceId: 'space-1', month: '2026-12' },
+      });
+      await handleAiExpenseAdvice(adviceCall.ctx);
+      expect(adviceCall.getStatus()).toBe(200);
+      expect(
+        adviceCall.getBodyJson<{ advice: { monthlyRecapDraft: string } }>().advice
+          .monthlyRecapDraft,
+      ).toContain('Tháng 12');
+
+      expect(mockState.auditInserts.map((a) => a.action)).toEqual([
+        'AI_INSIGHTS',
+        'AI_EXPENSE_ADVICE',
+      ]);
+      spy.mockRestore();
     });
   });
 });

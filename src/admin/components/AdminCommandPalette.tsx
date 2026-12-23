@@ -28,6 +28,7 @@ export interface AdminCommandPaletteProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly onSelectSection: (section: AdminSectionId) => void;
+  readonly onOpenAiCopilot?: () => void;
   readonly spaces?: readonly AdminSpaceSummary[];
   readonly onSelectSpace?: (spaceId: string) => void;
 }
@@ -36,6 +37,7 @@ export function AdminCommandPalette({
   open,
   onClose,
   onSelectSection,
+  onOpenAiCopilot,
   spaces = [],
   onSelectSpace,
 }: AdminCommandPaletteProps) {
@@ -149,6 +151,22 @@ export function AdminCommandPalette({
           onClose();
         },
       },
+      ...(onOpenAiCopilot
+        ? [
+            {
+              id: 'act-ai-copilot',
+              group: 'Tác vụ nhanh' as const,
+              title: 'Mở Gemini AI Copilot (Ctrl+J)',
+              subtitle: 'Hỏi đáp trợ lý AI với dữ liệu hệ thống trực tiếp',
+              keywords: 'ai gemini copilot assistant hoi dap',
+              icon: Zap,
+              onSelect: () => {
+                onClose();
+                onOpenAiCopilot();
+              },
+            },
+          ]
+        : []),
     ];
 
     const spaceItems: CommandItem[] = spaces.map((sp) => ({
@@ -166,7 +184,7 @@ export function AdminCommandPalette({
     }));
 
     return [...base, ...spaceItems];
-  }, [spaces, onSelectSection, onSelectSpace, onClose]);
+  }, [spaces, onSelectSection, onSelectSpace, onOpenAiCopilot, onClose]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

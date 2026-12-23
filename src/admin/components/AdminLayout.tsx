@@ -13,6 +13,7 @@ import {
   PanelLeftOpen,
   ScrollText,
   Search,
+  Sparkles,
   Sun,
   Users,
   Wallet,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { AdminUserProfile } from '../context/AdminAuthContext';
 import { AdminSpaceSummary } from '../services/adminApiClient';
+import { AdminAiCopilotDrawer } from './AdminAiCopilotDrawer';
 import { AdminCommandPalette } from './AdminCommandPalette';
 
 export type AdminSectionId =
@@ -50,6 +52,7 @@ export interface AdminLayoutProps {
   readonly activeSection: AdminSectionId;
   readonly onSelectSection: (section: AdminSectionId) => void;
   readonly adminUser: AdminUserProfile;
+  readonly accessToken?: string;
   readonly onSignOut: () => void;
   readonly spaces?: readonly AdminSpaceSummary[];
   readonly onSelectSpace?: (spaceId: string) => void;
@@ -61,6 +64,7 @@ export function AdminLayout({
   activeSection,
   onSelectSection,
   adminUser,
+  accessToken = '',
   onSignOut,
   spaces = [],
   onSelectSpace,
@@ -69,6 +73,7 @@ export function AdminLayout({
 }: AdminLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => {
     try {
       return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
@@ -113,6 +118,9 @@ export function AdminLayout({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setCopilotOpen((prev) => !prev);
       } else if (e.key === 'Escape' && mobileMenuOpen) {
         setMobileMenuOpen(false);
       }
@@ -278,6 +286,17 @@ export function AdminLayout({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setCopilotOpen(true)}
+              aria-label="Mở AI Copilot"
+              title="Mở Gemini AI Copilot (Ctrl+J)"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/15 px-3 text-xs font-medium text-primary transition hover:bg-primary/25"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">AI Copilot</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Mở tìm kiếm nhanh"
               className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-white/15 bg-black/30 px-3 text-xs text-on-surface-variant transition hover:border-primary/40 hover:text-tertiary"
@@ -366,9 +385,20 @@ export function AdminLayout({
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onSelectSection={onSelectSection}
+        onOpenAiCopilot={() => setCopilotOpen(true)}
         spaces={spaces}
         onSelectSpace={onSelectSpace}
       />
+
+      {accessToken && (
+        <AdminAiCopilotDrawer
+          open={copilotOpen}
+          accessToken={accessToken}
+          activeSection={activeSection}
+          onClose={() => setCopilotOpen(false)}
+          onSelectSection={onSelectSection}
+        />
+      )}
     </div>
   );
 }

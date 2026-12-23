@@ -31,6 +31,7 @@ export interface AdminHealthResponse {
     cloudinary: boolean;
     vapidConfiguredInSpaces: boolean;
     cronConfiguredInSpaces: boolean;
+    geminiConfigured?: boolean;
   };
 }
 
@@ -220,6 +221,109 @@ export function createAdminApiClient(accessToken: string) {
       requestJson<{ ok: boolean; result: unknown }>(accessToken, '/api/admin/cron/run', {
         method: 'POST',
       }),
+    askAiCopilot: (question: string, activeSection?: string) =>
+      requestJson<{
+        ok: boolean;
+        answer: string;
+        suggestedActions: Array<{
+          label: string;
+          section: 'overview' | 'spaces' | 'content' | 'expenses' | 'notifications' | 'audit';
+        }>;
+        model: string;
+      }>(accessToken, '/api/admin/ai/copilot', {
+        method: 'POST',
+        body: JSON.stringify({ question, activeSection }),
+      }),
+    getAiInsights: (payload: {
+      monthlySeries?: AdminMonthlyPoint[];
+      expenseCategories?: Array<{ category: string; amount: number }>;
+    } = {}) =>
+      requestJson<{
+        ok: boolean;
+        insights: {
+          summary: string;
+          highlights: string[];
+          anomalies: string[];
+          recommendations: string[];
+        };
+        model: string;
+      }>(accessToken, '/api/admin/ai/insights', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    getAiExpenseAdvice: (spaceId: string, month?: string) =>
+      requestJson<{
+        ok: boolean;
+        advice: {
+          budgetAnalysis: string;
+          savingTips: string[];
+          monthlyRecapDraft: string;
+        };
+        model: string;
+      }>(accessToken, '/api/admin/ai/expense-advice', {
+        method: 'POST',
+        body: JSON.stringify({ spaceId, month }),
+      }),
+    moderateContentWithAi: (
+      resource: AdminContentResource,
+      items: Array<{ id: string; text: string }>,
+    ) =>
+      requestJson<{
+        ok: boolean;
+        moderation: {
+          summary: string;
+          flaggedIds: string[];
+          results: Array<{ id: string; status: 'safe' | 'review' | 'sensitive'; reason: string }>;
+        };
+        model: string;
+      }>(accessToken, '/api/admin/ai/moderate', {
+        method: 'POST',
+        body: JSON.stringify({ resource, items }),
+      }),
+    getAiAuditSummary: (logs?: AdminAuditLogRow[]) =>
+      requestJson<{
+        ok: boolean;
+        review: {
+          summary: string;
+          highRiskAlerts: string[];
+          recommendations: string[];
+        };
+        model: string;
+      }>(accessToken, '/api/admin/ai/audit-summary', {
+        method: 'POST',
+        body: JSON.stringify({ logs }),
+      }),
+    composeNotificationWithAi: (payload: {
+      topic: string;
+      channel: 'email' | 'telegram' | 'push';
+      coupleNames?: string;
+    }) =>
+      requestJson<{
+        ok: boolean;
+        draft: {
+          title: string;
+          message: string;
+          ctaHint: string;
+        };
+        model: string;
+      }>(accessToken, '/api/admin/ai/compose-notification', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    sendAiToTelegram: (payload: {
+      title: string;
+      message: string;
+      chatId?: string;
+      spaceId?: string;
+    }) =>
+      requestJson<{ ok: boolean; chatId: string }>(
+        accessToken,
+        '/api/admin/ai/send-telegram',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      ),
     listAuditLogs: (params: { page?: number; limit?: number; action?: string } = {}) => {
       const qs = new URLSearchParams();
       if (params.page) qs.set('page', String(params.page));

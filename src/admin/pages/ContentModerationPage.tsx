@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, FolderHeart, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Eye, FolderHeart, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { formatStorageSize } from '../../services/albumMediaService';
 import { AdminConfirmDialog } from '../components/AdminConfirmDialog';
 import { AdminColumn, AdminDataTable } from '../components/AdminDataTable';
@@ -44,6 +44,13 @@ export function ContentModerationPage({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [aiModerating, setAiModerating] = useState(false);
+  const [aiModeration, setAiModeration] = useState<{
+    summary: string;
+    flaggedIds: string[];
+    results: Array<{ id: string; status: 'safe' | 'review' | 'sensitive'; reason: string }>;
+    model: string;
+  } | null>(null);
   const { showToast } = useAdminToast();
 
   const limit = 20;
@@ -141,6 +148,35 @@ export function ContentModerationPage({
     }
   };
 
+  const handleRunAiModerate = async () => {
+    if (aiModerating || filteredItems.length === 0) return;
+    setAiModerating(true);
+    try {
+      const payload = filteredItems.slice(0, 15).map((item) => ({
+        id: String(item.id ?? ''),
+        text: String(
+          item.title || item.content || item.label || item.caption || item.storage_path || item.id || '',
+        ),
+      }));
+      const api = createAdminApiClient(accessToken);
+      const res = await api.moderateContentWithAi(resource, payload);
+      setAiModeration({ ...res.moderation, model: res.model });
+      showToast({
+        type: 'success',
+        title: 'Gemini đã kiểm duyệt xong',
+        description: `Phát hiện ${res.moderation.flaggedIds.length} mục cần lưu ý`,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Kiểm duyệt AI thất bại',
+        description: err instanceof Error ? err.message : 'Lỗi gọi Gemini AI.',
+      });
+    } finally {
+      setAiModerating(false);
+    }
+  };
+
   const columns: ReadonlyArray<AdminColumn<Record<string, unknown>>> = [
     {
       id: 'title',
@@ -219,14 +255,26 @@ export function ContentModerationPage({
             Quản lý Nội dung &amp; Media ({total})
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadItems()}
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-xs text-tertiary hover:bg-white/20"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Làm mới</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={aiModerating || filteredItems.length === 0}
+            onClick={() => void handleRunAiModerate()}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-primary/35 bg-primary/15 px-3 text-xs font-medium text-primary hover:bg-primary/25 disabled:opacity-50"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${aiModerating ? 'animate-pulse' : ''}`} />
+            <span>{aiModerating ? 'Đang quét AI...' : 'Kiểm duyệt AI'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadItems()}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 text-xs text-tertiary hover:bg-white/20"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Làm mới</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -280,6 +328,46 @@ export function ContentModerationPage({
           ))}
         </select>
       </div>
+
+      {aiModeration && (
+        <div className="glass-card space-y-2.5 rounded-card border border-primary/30 bg-primary/5 p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+              <Sparkles className="h-4 w-4" />
+              <span>AI Content Moderation ({aiModeration.model})</span>
+            </span>
+            <span className="text-[11px] text-on-surface-variant">
+              Cảnh báo: {aiModeration.flaggedIds.length} mục
+            </span>
+          </div>
+          <p className="text-tertiary">{aiModeration.summary}</p>
+          {aiModeration.results.length > 0 && (
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {aiModeration.results.slice(0, 6).map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-1.5 text-[11px]"
+                >
+                  <span className="truncate text-on-surface-variant">
+                    {r.id.slice(0, 8)}… · {r.reason}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      r.status === 'safe'
+                        ? 'bg-emerald-400/20 text-emerald-200'
+                        : r.status === 'review'
+                          ? 'bg-amber-400/20 text-amber-200'
+                          : 'bg-rose-500/20 text-rose-200'
+                    }`}
+                  >
+                    {r.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {notice && (
         <div

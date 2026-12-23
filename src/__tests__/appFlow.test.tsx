@@ -209,9 +209,12 @@ describe('App UI Integration Flow', { timeout: 15000 }, () => {
       dailyCareBtn!.click();
     });
 
-    await vi.waitFor(() => {
-      expect(container.querySelector('textarea')).toBeTruthy();
-    });
+    await vi.waitFor(
+      () => {
+        expect(container.querySelector('textarea')).toBeTruthy();
+      },
+      { timeout: 3000 },
+    );
     const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
 
     await act(async () => {

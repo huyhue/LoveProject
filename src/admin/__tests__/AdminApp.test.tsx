@@ -298,6 +298,18 @@ describe('AdminApp Integration Flow', () => {
           );
         }
 
+        if (url.endsWith('/api/admin/ai/copilot') && method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              answer: 'Hệ thống đang hoạt động tốt với 3 không gian.',
+              suggestedActions: [{ label: 'Mở Tổng quan', section: 'overview' }],
+              model: 'gemini-2.5-flash',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -475,6 +487,31 @@ describe('AdminApp Integration Flow', () => {
     });
     await vi.waitFor(() => {
       expect(container.querySelector('div[aria-label="Bảng lệnh nhanh Admin"]')).toBeNull();
+    });
+
+    // 8. Open Gemini AI Copilot via Ctrl+J and send a question
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }));
+    });
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Gemini AI Copilot');
+    });
+    const copilotInput = container.querySelector(
+      'input[aria-label="Câu hỏi cho AI Copilot"]',
+    ) as HTMLInputElement;
+    expect(copilotInput).toBeTruthy();
+    await act(async () => {
+      nativeInputValueSetter.call(copilotInput, 'Tóm tắt hệ thống');
+      copilotInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const sendAiBtn = container.querySelector(
+      'button[aria-label="Gửi câu hỏi AI"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      sendAiBtn.click();
+    });
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Hệ thống đang hoạt động tốt với 3 không gian.');
     });
   });
 });

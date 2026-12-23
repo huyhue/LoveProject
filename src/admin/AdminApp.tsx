@@ -43,6 +43,7 @@ export function AdminPortalShell() {
       activeSection={activeSection}
       onSelectSection={setActiveSection}
       adminUser={adminUser}
+      accessToken={accessToken}
       spaces={spaces}
       onSignOut={() => void signOut()}
     >

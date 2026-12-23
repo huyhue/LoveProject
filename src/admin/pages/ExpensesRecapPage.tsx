@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, Scale, Search, Wallet } from 'lucide-react';
+import { Copy, Download, RefreshCw, Scale, Search, Sparkles, Wallet } from 'lucide-react';
 import {
   ExpenseMonthlySummary,
   formatVnd,
@@ -28,6 +28,13 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [payerFilter, setPayerFilter] = useState<'all' | 'gia_huy' | 'thanh_yen'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiAdvice, setAiAdvice] = useState<{
+    budgetAnalysis: string;
+    savingTips: string[];
+    monthlyRecapDraft: string;
+    model: string;
+  } | null>(null);
   const { showToast } = useAdminToast();
 
   useEffect(() => {
@@ -107,6 +114,24 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
     }
   };
 
+  const handleRunAiAdvice = async () => {
+    if (!spaceId || aiLoading) return;
+    setAiLoading(true);
+    setError(null);
+    try {
+      const api = createAdminApiClient(accessToken);
+      const res = await api.getAiExpenseAdvice(spaceId, monthKey);
+      setAiAdvice({ ...res.advice, model: res.model });
+      showToast({ type: 'success', title: 'Gemini đã phân tích chi tiêu & soạn Monthly Recap' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể gọi Gemini phân tích chi tiêu.';
+      setError(msg);
+      showToast({ type: 'error', title: 'Lỗi AI Tư vấn', description: msg });
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
@@ -155,6 +180,16 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
             aria-label="Chọn tháng báo cáo"
             className="min-h-[34px] rounded-full border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
           />
+
+          <button
+            type="button"
+            disabled={!spaceId || aiLoading}
+            onClick={() => void handleRunAiAdvice()}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-primary/35 bg-primary/15 px-3 text-xs font-medium text-primary hover:bg-primary/25 disabled:opacity-50"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${aiLoading ? 'animate-pulse' : ''}`} />
+            <span>{aiLoading ? 'Đang soạn AI...' : 'AI Tư vấn & Soạn Recap'}</span>
+          </button>
 
           <button
             type="button"
@@ -249,6 +284,49 @@ export function ExpensesRecapPage({ accessToken }: ExpensesRecapPageProps) {
               <p className="mt-2 font-medium text-mint-soft">Hai bạn đang cân bằng ✨</p>
             )}
           </div>
+        </div>
+      )}
+
+      {aiAdvice && (
+        <div className="glass-card space-y-3 rounded-card border border-primary/30 bg-primary/5 p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
+              <Sparkles className="h-4 w-4" />
+              <span>AI Tư vấn Tài chính &amp; Monthly Recap</span>
+            </span>
+            <span className="rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-[10px] text-on-surface-variant">
+              {aiAdvice.model}
+            </span>
+          </div>
+          <p className="leading-relaxed text-tertiary">{aiAdvice.budgetAnalysis}</p>
+          {aiAdvice.savingTips.length > 0 && (
+            <ul className="list-disc space-y-1 pl-4 text-on-surface-variant">
+              {aiAdvice.savingTips.map((tip, idx) => (
+                <li key={idx}>{tip}</li>
+              ))}
+            </ul>
+          )}
+          {aiAdvice.monthlyRecapDraft && (
+            <div className="rounded-xl border border-white/10 bg-black/30 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-tertiary">Bản nháp Monthly Recap</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(aiAdvice.monthlyRecapDraft);
+                    showToast({ type: 'success', title: 'Đã copy bản nháp Monthly Recap' });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-tertiary hover:bg-white/15"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy Recap</span>
+                </button>
+              </div>
+              <p className="whitespace-pre-wrap leading-relaxed text-on-surface-variant">
+                {aiAdvice.monthlyRecapDraft}
+              </p>
+            </div>
+          )}
         </div>
       )}
 

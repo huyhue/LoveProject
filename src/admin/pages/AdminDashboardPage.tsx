@@ -14,6 +14,8 @@ import {
   PieChart,
   RefreshCw,
   ScrollText,
+  Send,
+  Sparkles,
   Users,
   Wallet,
   XCircle,
@@ -28,6 +30,7 @@ import {
 } from '../components/AdminCharts';
 import { AdminSectionId } from '../components/AdminLayout';
 import { AdminKpiSkeletonGrid } from '../components/AdminSkeleton';
+import { useAdminToast } from '../components/AdminToastProvider';
 import {
   AdminAnalyticsResponse,
   AdminHealthResponse,
@@ -46,6 +49,15 @@ export function AdminDashboardPage({ accessToken, onNavigate }: AdminDashboardPa
   const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiInsights, setAiInsights] = useState<{
+    summary: string;
+    highlights: string[];
+    anomalies: string[];
+    recommendations: string[];
+    model: string;
+  } | null>(null);
+  const { showToast } = useAdminToast();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -72,6 +84,28 @@ export function AdminDashboardPage({ accessToken, onNavigate }: AdminDashboardPa
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleRunAiInsights = async () => {
+    if (aiLoading) return;
+    setAiLoading(true);
+    try {
+      const api = createAdminApiClient(accessToken);
+      const res = await api.getAiInsights({
+        monthlySeries: analytics?.monthlySeries,
+        expenseCategories: analytics?.expenseCategories,
+      });
+      setAiInsights({ ...res.insights, model: res.model });
+      showToast({ type: 'success', title: 'Gemini đã phân tích xong dữ liệu Dashboard' });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Phân tích AI thất bại',
+        description: err instanceof Error ? err.message : 'Lỗi kết nối Gemini API.',
+      });
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const msgSpark = analytics?.monthlySeries.map((m) => m.messages) ?? [];
   const memSpark = analytics?.monthlySeries.map((m) => m.memories) ?? [];
@@ -117,15 +151,27 @@ export function AdminDashboardPage({ accessToken, onNavigate }: AdminDashboardPa
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => void loadData()}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 text-xs font-medium text-tertiary transition hover:bg-white/20 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Làm mới</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={aiLoading}
+            onClick={() => void handleRunAiInsights()}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-primary/35 bg-primary/15 px-3.5 text-xs font-medium text-primary transition hover:bg-primary/25 disabled:opacity-50"
+          >
+            <Sparkles className={`h-3.5 w-3.5 ${aiLoading ? 'animate-pulse' : ''}`} />
+            <span>{aiLoading ? 'Đang phân tích...' : 'Phân tích AI'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void loadData()}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 text-xs font-medium text-tertiary transition hover:bg-white/20 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Làm mới</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -158,6 +204,78 @@ export function AdminDashboardPage({ accessToken, onNavigate }: AdminDashboardPa
               </div>
             );
           })}
+        </div>
+      )}
+
+      {aiInsights && (
+        <div className="glass-card space-y-3 rounded-card border border-primary/30 bg-primary/5 p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary">
+              <Sparkles className="h-4 w-4" />
+              <span>AI Executive Insights</span>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void createAdminApiClient(accessToken)
+                    .sendAiToTelegram({
+                      title: 'AI Executive Insights (Dashboard)',
+                      message: `${aiInsights.summary}\n\nĐề xuất:\n- ${aiInsights.recommendations.join('\n- ')}`,
+                    })
+                    .then((res) =>
+                      showToast({
+                        type: 'success',
+                        title: `Đã gửi Insights qua Telegram (${res.chatId})`,
+                      }),
+                    )
+                    .catch((err) =>
+                      showToast({
+                        type: 'error',
+                        title: 'Gửi Telegram thất bại',
+                        description: err instanceof Error ? err.message : 'Lỗi kết nối',
+                      }),
+                    );
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-tertiary hover:bg-white/15"
+              >
+                <Send className="h-3 w-3 text-primary" />
+                <span>Gửi Telegram</span>
+              </button>
+              <span className="rounded-full border border-white/10 bg-black/25 px-2.5 py-0.5 text-[10px] text-on-surface-variant">
+                {aiInsights.model}
+              </span>
+            </div>
+          </div>
+          <p className="leading-relaxed text-tertiary">{aiInsights.summary}</p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+              <p className="font-semibold text-mint-soft">Điểm nổi bật</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-on-surface-variant">
+                {aiInsights.highlights.map((h, i) => (
+                  <li key={i}>{h}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+              <p className="font-semibold text-amber-200">Cảnh báo / Bất thường</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-on-surface-variant">
+                {aiInsights.anomalies.length === 0 ? (
+                  <li>Không có dấu hiệu bất thường.</li>
+                ) : (
+                  aiInsights.anomalies.map((a, i) => <li key={i}>{a}</li>)
+                )}
+              </ul>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/25 p-3">
+              <p className="font-semibold text-primary">Đề xuất hành động</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-on-surface-variant">
+                {aiInsights.recommendations.map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       )}
 
@@ -267,7 +385,7 @@ export function AdminDashboardPage({ accessToken, onNavigate }: AdminDashboardPa
             <span>Service Health Monitor</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <HealthBadgeRow
               icon={<Database className="h-4 w-4" />}
               label="Supabase Postgres"
@@ -292,6 +410,16 @@ export function AdminDashboardPage({ accessToken, onNavigate }: AdminDashboardPa
                 health.secretsConfigured.cronConfiguredInSpaces
               }
               detail={`VAPID: ${health.secretsConfigured.vapidConfiguredInSpaces ? 'OK' : 'Thiếu'} · Cron: ${health.secretsConfigured.cronConfiguredInSpaces ? 'OK' : 'Thiếu'}`}
+            />
+            <HealthBadgeRow
+              icon={<Zap className="h-4 w-4" />}
+              label="Gemini AI Copilot"
+              ok={Boolean(health.secretsConfigured.geminiConfigured)}
+              detail={
+                health.secretsConfigured.geminiConfigured
+                  ? 'GEMINI_API_KEY đã sẵn sàng'
+                  : 'Chưa cấu hình GEMINI_API_KEY ở Admin API'
+              }
             />
           </div>
         </div>
