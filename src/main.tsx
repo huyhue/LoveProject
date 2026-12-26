@@ -4,9 +4,11 @@ import './index.css';
 
 const App = lazy(() => import('./App'));
 const AdminApp = lazy(() => import('./admin/AdminApp'));
+const WorkScheduleApp = lazy(() => import('./schedule/WorkScheduleApp'));
 
-const isAdminRoute =
-  typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+const isAdminRoute = pathname.startsWith('/admin');
+const isScheduleRoute = pathname.startsWith('/schedule');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -17,12 +19,12 @@ createRoot(document.getElementById('root')!).render(
         </div>
       }
     >
-      {isAdminRoute ? <AdminApp /> : <App />}
+      {isAdminRoute ? <AdminApp /> : isScheduleRoute ? <WorkScheduleApp /> : <App />}
     </Suspense>
   </StrictMode>,
 );
 
-if (!isAdminRoute && 'serviceWorker' in navigator && import.meta.env.PROD) {
+if (!isAdminRoute && !isScheduleRoute && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')

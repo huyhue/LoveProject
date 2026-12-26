@@ -1,0 +1,341 @@
+import { useEffect, useState } from 'react';
+import { RotateCcw, Save, X } from 'lucide-react';
+import {
+  ColleagueDebtEntry,
+  DayShiftOverride,
+  GeneratedWorkDay,
+  ShiftStatus,
+  SpaId,
+} from '../types/schedule';
+
+export interface DayShiftDrawerProps {
+  readonly day: GeneratedWorkDay | null;
+  readonly hourlyDebtRateVnd: number;
+  readonly onClose: () => void;
+  readonly onSaveOverride: (override: DayShiftOverride, newDebt?: ColleagueDebtEntry) => void;
+  readonly onResetDay: (date: string) => void;
+}
+
+const STATUS_OPTIONS: ReadonlyArray<{ id: ShiftStatus; label: string }> = [
+  { id: 'scheduled', label: 'Ca cố định' },
+  { id: 'off', label: 'Ngày nghỉ' },
+  { id: 'overtime', label: 'Tăng ca / Nhân lương' },
+  { id: 'swapped', label: 'Đổi ca' },
+  { id: 'covered_for', label: 'Làm giúp đồng nghiệp (+)' },
+  { id: 'covered_by', label: 'Nhờ đồng nghiệp làm giúp (-)' },
+];
+
+export function DayShiftDrawer({
+  day,
+  hourlyDebtRateVnd,
+  onClose,
+  onSaveOverride,
+  onResetDay,
+}: DayShiftDrawerProps) {
+  const [spa, setSpa] = useState<SpaId>('ONDA');
+  const [status, setStatus] = useState<ShiftStatus>('scheduled');
+  const [startTime, setStartTime] = useState('17:30');
+  const [endTime, setEndTime] = useState('23:30');
+  const [hours, setHours] = useState('6');
+  const [payMultiplier, setPayMultiplier] = useState('1');
+  const [colleagueName, setColleagueName] = useState('');
+  const [note, setNote] = useState('');
+  const [createDebtEntry, setCreateDebtEntry] = useState(true);
+
+  useEffect(() => {
+    if (!day) return;
+    setSpa(day.spa);
+    setStatus(day.status);
+    setStartTime(day.startTime || '17:30');
+    setEndTime(day.endTime || '23:30');
+    setHours(String(day.hours));
+    setPayMultiplier(String(day.payMultiplier || 1));
+    setColleagueName(day.colleagueName);
+    setNote(day.note);
+    setCreateDebtEntry(true);
+  }, [day]);
+
+  useEffect(() => {
+    if (!day) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [day, onClose]);
+
+  if (!day) return null;
+
+  const isDebtEligible = status === 'covered_for' || status === 'covered_by';
+  const parsedHours = Math.max(0, Number(hours) || 0);
+  const parsedMultiplier = Math.max(0.5, Number(payMultiplier) || 1);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const override: DayShiftOverride = {
+      date: day.date,
+      spa,
+      status,
+      startTime: status === 'off' ? '' : startTime,
+      endTime: status === 'off' ? '' : endTime,
+      hours: status === 'off' ? 0 : parsedHours,
+      payMultiplier: parsedMultiplier,
+      colleagueName: colleagueName.trim() || undefined,
+      note: note.trim() || undefined,
+      updatedAt: new Date().toISOString(),
+    };
+
+    let newDebt: ColleagueDebtEntry | undefined;
+    if (isDebtEligible && createDebtEntry && colleagueName.trim() && parsedHours > 0) {
+      newDebt = {
+        id: `debt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: day.date,
+        colleagueName: colleagueName.trim(),
+        direction: status === 'covered_for' ? 'owed_to_me' : 'i_owe',
+        hours: parsedHours,
+        ratePerHour: hourlyDebtRateVnd,
+        note: note.trim() || `${status === 'covered_for' ? 'Làm giúp' : 'Nhờ giúp'} ngày ${day.date}`,
+        settled: false,
+      };
+    }
+
+    onSaveOverride(override, newDebt);
+    onClose();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Chỉnh sửa ngày ${day.date}`}
+      className="fixed inset-0 z-[60] flex justify-end bg-black/65 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-full w-full max-w-md flex-col border-l border-white/15 bg-[#180c11] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div>
+            <h3 className="font-display text-base font-semibold text-tertiary">
+              Chi tiết ngày {day.date}
+            </h3>
+            <p className="text-xs text-on-surface-variant">
+              Mặc định tuần {day.weekIndex + 1} · Spa {day.defaultSpa}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng chỉnh sửa ngày"
+            className="rounded-lg p-1.5 text-on-surface-variant hover:bg-white/10 hover:text-tertiary"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+          {/* Quick Presets */}
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-medium text-on-surface-variant">Chọn nhanh ca</span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('scheduled');
+                  setStartTime('17:30');
+                  setEndTime('23:30');
+                  setHours('6');
+                }}
+                className="rounded-full border border-amber-300/40 bg-amber-400/15 px-3 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-400/25"
+              >
+                Ca Vàng 6h (17:30–23:30)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('scheduled');
+                  setStartTime('07:00');
+                  setEndTime('17:00');
+                  setHours('10');
+                }}
+                className="rounded-full border border-rose-400/40 bg-rose-500/15 px-3 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/25"
+              >
+                Ca Đỏ 10h (07:00–17:00)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus('off');
+                  setHours('0');
+                }}
+                className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] text-on-surface-variant hover:text-tertiary"
+              >
+                Nghỉ (0h)
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-on-surface-variant">Spa làm việc</span>
+              <select
+                value={spa}
+                onChange={(e) => setSpa(e.target.value as SpaId)}
+                className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
+              >
+                <option value="ONDA">ONDA</option>
+                <option value="ROHA">ROHA</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-on-surface-variant">Trạng thái</span>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as ShiftStatus)}
+                className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
+              >
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {status !== 'off' && (
+            <div className="grid grid-cols-3 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-on-surface-variant">Giờ vào</span>
+                <input
+                  type="text"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-on-surface-variant">Giờ ra</span>
+                <input
+                  type="text"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-on-surface-variant">Số giờ</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="24"
+                  value={hours}
+                  onChange={(e) => setHours(e.target.value)}
+                  aria-label="Số giờ làm"
+                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary"
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <span className="text-on-surface-variant">Hệ số nhân lương</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[1, 1.5, 2, 3].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPayMultiplier(String(m))}
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                    Number(payMultiplier) === m
+                      ? 'bg-primary text-on-primary'
+                      : 'border border-white/15 bg-white/5 text-on-surface-variant'
+                  }`}
+                >
+                  x{m}
+                </button>
+              ))}
+              <input
+                type="number"
+                step="0.5"
+                min="0.5"
+                max="5"
+                value={payMultiplier}
+                onChange={(e) => setPayMultiplier(e.target.value)}
+                aria-label="Hệ số lương"
+                className="min-h-[32px] w-20 rounded-xl border border-white/15 bg-black/35 px-2.5 text-xs text-tertiary"
+              />
+            </div>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-on-surface-variant">Đồng nghiệp (nếu đổi ca / làm giúp)</span>
+            <input
+              type="text"
+              value={colleagueName}
+              onChange={(e) => setColleagueName(e.target.value)}
+              placeholder="VD: Chị Lan, Bé Vy..."
+              className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary focus:border-primary focus:outline-none"
+            />
+          </label>
+
+          {isDebtEligible && (
+            <label className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2.5 text-[11px] text-tertiary">
+              <input
+                type="checkbox"
+                checked={createDebtEntry}
+                onChange={(e) => setCreateDebtEntry(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              <span>
+                Tự động ghi vào Sổ nợ đồng nghiệp ({parsedHours}h ×{' '}
+                {hourlyDebtRateVnd.toLocaleString('vi-VN')}đ ={' '}
+                {(parsedHours * hourlyDebtRateVnd).toLocaleString('vi-VN')}đ)
+              </span>
+            </label>
+          )}
+
+          <label className="block space-y-1">
+            <span className="text-on-surface-variant">Ghi chú ca làm</span>
+            <textarea
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="VD: Nhân lương x2 lễ, làm giúp ca tối..."
+              aria-label="Ghi chú ca làm"
+              className="w-full rounded-xl border border-white/15 bg-black/35 p-3 text-xs text-tertiary focus:border-primary focus:outline-none"
+            />
+          </label>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            {day.isOverridden ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onResetDay(day.date);
+                  onClose();
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 text-xs text-on-surface-variant hover:text-tertiary"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Khôi phục mặc định</span>
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <button
+              type="submit"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-primary px-5 text-xs font-semibold text-on-primary transition hover:opacity-90"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Lưu thay đổi</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
