@@ -39,3 +39,9 @@
   - Test luồng UI chỉnh sửa ghi chú, lưu `localStorage`, đổi mốc tuần và thêm khoản nợ đồng nghiệp.
 - [x] **4.2. Kiểm tra Build & Bundle Isolation**
   - Chạy `npm test` và `npm run build` (`tsc --noEmit && vite build`), xác minh `/schedule` tách chunk độc lập, không ảnh hưởng `/` và `/admin`.
+
+## Phase 5: Hỗ trợ Ca gãy (Split Shift) & Tự động tính giờ
+- [x] **5.1. Hỗ trợ nhiều khung giờ trong ngày (`ShiftSegment[]`)**
+  - Mở rộng `schedule.ts`, `scheduleGenerator.ts` (kèm `computeHoursBetweenTimes`) và `monthlyStatsService.ts` để tính tổng giờ & tách giờ `ONDA`/`ROHA` chính xác theo từng ca trong ngày.
+- [x] **5.2. Giao diện Ca gãy trên `DayShiftDrawer.tsx` & `CalendarMonthGrid.tsx`**
+  - Thêm nút **"+ Thêm ca (Ca gãy)"**, preset **"Ca gãy Sáng+Tối (10h)"**, tự tính `Số giờ` khi nhập `Giờ vào`/`Giờ ra`, và hiển thị badge **`Ca gãy`** màu tím trên lịch tháng.

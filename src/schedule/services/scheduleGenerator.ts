@@ -3,6 +3,7 @@ import {
   GeneratedWorkDay,
   ScheduleAnchorConfig,
   ShiftColor,
+  ShiftSegment,
   ShiftStatus,
   SpaId,
 } from '../types/schedule';
@@ -56,17 +57,31 @@ export function inferShiftColorFromHours(hours: number, status: ShiftStatus): Sh
   return 'yellow';
 }
 
-export function generateYear2027Schedule(
+export function computeHoursBetweenTimes(startTime: string, endTime: string): number {
+  const startMatch = /^(\d{1,2}):(\d{2})$/.exec(startTime.trim());
+  const endMatch = /^(\d{1,2}):(\d{2})$/.exec(endTime.trim());
+  if (!startMatch || !endMatch) return 0;
+
+  const startMin = Number(startMatch[1]) * 60 + Number(startMatch[2]);
+  let endMin = Number(endMatch[1]) * 60 + Number(endMatch[2]);
+  if (endMin <= startMin) {
+    endMin += 24 * 60;
+  }
+  return Math.round(((endMin - startMin) / 60) * 100) / 100;
+}
+
+export function generateYearSchedule(
+  year: number,
   anchor: ScheduleAnchorConfig = DEFAULT_ANCHOR_CONFIG_2027,
   overridesByDate: Record<string, DayShiftOverride> = {},
 ): GeneratedWorkDay[] {
   const days: GeneratedWorkDay[] = [];
 
   for (let month = 1; month <= 12; month += 1) {
-    const daysInMonth = new Date(Date.UTC(2027, month, 0)).getUTCDate();
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
     for (let dayOfMonth = 1; dayOfMonth <= daysInMonth; dayOfMonth += 1) {
-      const date = `2027-${pad2(month)}-${pad2(dayOfMonth)}`;
-      const dayOfWeek = new Date(Date.UTC(2027, month - 1, dayOfMonth)).getUTCDay();
+      const date = `${year}-${pad2(month)}-${pad2(dayOfMonth)}`;
+      const dayOfWeek = new Date(Date.UTC(year, month - 1, dayOfMonth)).getUTCDay();
       const weekIndex = getWeekIndex2027(date);
       const defaultSpa = getSpaForWeek(weekIndex, anchor.firstWeekSpa);
 
@@ -77,7 +92,7 @@ export function generateYear2027Schedule(
       let hours = 0;
       let isExceptionSeed = false;
 
-      const excelException = JANUARY_2027_EXCEL_EXCEPTIONS[date];
+      const excelException = year === 2027 ? JANUARY_2027_EXCEL_EXCEPTIONS[date] : undefined;
       if (excelException) {
         status = 'scheduled';
         shiftColor = excelException.shiftColor;
@@ -111,23 +126,72 @@ export function generateYear2027Schedule(
       const override = overridesByDate[date];
       const finalSpa = override?.spa ?? defaultSpa;
       const finalStatus = override?.status ?? status;
-      const finalHours =
+      const payMultiplier =
+        typeof override?.payMultiplier === 'number' && override.payMultiplier > 0
+          ? override.payMultiplier
+          : 1;
+
+      const overrideSegments =
+        finalStatus !== 'off' && Array.isArray(override?.segments) && override.segments.length > 0
+          ? override.segments.map((seg, idx) => ({
+              id: seg.id || `seg-${idx + 1}`,
+              startTime: seg.startTime || '07:00',
+              endTime: seg.endTime || '11:00',
+              hours:
+                typeof seg.hours === 'number' && Number.isFinite(seg.hours)
+                  ? Math.max(0, seg.hours)
+                  : computeHoursBetweenTimes(seg.startTime || '07:00', seg.endTime || '11:00'),
+              spa: seg.spa ?? finalSpa,
+              payMultiplier:
+                typeof seg.payMultiplier === 'number' && seg.payMultiplier > 0
+                  ? seg.payMultiplier
+                  : payMultiplier,
+            }))
+          : null;
+
+      let finalHours =
         finalStatus === 'off'
           ? 0
           : typeof override?.hours === 'number' && Number.isFinite(override.hours)
             ? Math.max(0, override.hours)
             : hours;
-      const finalStartTime =
+      let finalStartTime =
         finalStatus === 'off' ? '' : (override?.startTime ?? (startTime || '17:30'));
-      const finalEndTime =
+      let finalEndTime =
         finalStatus === 'off' ? '' : (override?.endTime ?? (endTime || '23:30'));
+
+      let segments: ShiftSegment[] = [];
+      let effectiveHours = Math.round(finalHours * payMultiplier * 100) / 100;
+
+      if (overrideSegments) {
+        segments = overrideSegments;
+        finalHours =
+          Math.round(segments.reduce((sum, s) => sum + s.hours, 0) * 100) / 100;
+        effectiveHours =
+          Math.round(
+            segments.reduce(
+              (sum, s) => sum + s.hours * (s.payMultiplier ?? payMultiplier),
+              0,
+            ) * 100,
+          ) / 100;
+        finalStartTime = segments[0]?.startTime ?? '';
+        finalEndTime = segments[segments.length - 1]?.endTime ?? '';
+      } else if (finalStatus !== 'off' && finalHours > 0) {
+        segments = [
+          {
+            id: 'seg-1',
+            startTime: finalStartTime,
+            endTime: finalEndTime,
+            hours: finalHours,
+            spa: finalSpa,
+            payMultiplier,
+          },
+        ];
+      }
+
       const finalColor =
         override?.shiftColor ??
         (override ? inferShiftColorFromHours(finalHours, finalStatus) : shiftColor);
-      const payMultiplier =
-        typeof override?.payMultiplier === 'number' && override.payMultiplier > 0
-          ? override.payMultiplier
-          : 1;
 
       days.push({
         date,
@@ -143,7 +207,9 @@ export function generateYear2027Schedule(
         endTime: finalEndTime,
         hours: finalHours,
         payMultiplier,
-        effectiveHours: Math.round(finalHours * payMultiplier * 100) / 100,
+        effectiveHours,
+        segments,
+        isSplitShift: segments.length >= 2,
         colleagueName: override?.colleagueName?.trim() ?? '',
         note: override?.note?.trim() ?? '',
         isOverridden: Boolean(override),
@@ -153,4 +219,11 @@ export function generateYear2027Schedule(
   }
 
   return days;
+}
+
+export function generateYear2027Schedule(
+  anchor: ScheduleAnchorConfig = DEFAULT_ANCHOR_CONFIG_2027,
+  overridesByDate: Record<string, DayShiftOverride> = {},
+): GeneratedWorkDay[] {
+  return generateYearSchedule(2027, anchor, overridesByDate);
 }

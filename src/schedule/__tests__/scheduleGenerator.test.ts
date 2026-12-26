@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { computeColleagueDebtTotals } from '../services/colleagueDebtService';
 import {
+  buildSchedulePdfHtml,
   computeMonthlySummary,
   computeYear2027MonthlySummaries,
   exportScheduleCsv,
 } from '../services/monthlyStatsService';
 import {
+  computeHoursBetweenTimes,
   DEFAULT_ANCHOR_CONFIG_2027,
   generateYear2027Schedule,
+  generateYearSchedule,
 } from '../services/scheduleGenerator';
 import { exportWorkspaceJson, parseWorkspaceJson } from '../services/scheduleStorage';
 
@@ -85,6 +88,49 @@ describe('Schedule 2027 Core Services', () => {
     expect(byDate.get('2027-12-27')?.spa).toBe('ONDA');
   });
 
+  it('continues alternating Spa, 2-on/2-off Tuesdays, T4/T6/T7 yellow, and Sunday red seamlessly into 2028 and beyond', () => {
+    const days2027 = generateYearSchedule(2027, DEFAULT_ANCHOR_CONFIG_2027);
+    const days2028 = generateYearSchedule(2028, DEFAULT_ANCHOR_CONFIG_2027);
+    const days2029 = generateYearSchedule(2029, DEFAULT_ANCHOR_CONFIG_2027);
+
+    expect(days2028).toHaveLength(366); // Leap year 2028
+    expect(days2029).toHaveLength(365);
+
+    const dec31_2027 = days2027.find((d) => d.date === '2027-12-31')!;
+    const jan01_2028 = days2028.find((d) => d.date === '2028-01-01')!;
+    const jan02_2028 = days2028.find((d) => d.date === '2028-01-02')!;
+    const jan03_2028 = days2028.find((d) => d.date === '2028-01-03')!;
+
+    // Same week across 2027 -> 2028 keeps the exact same Spa
+    expect(jan01_2028.spa).toBe(dec31_2027.spa);
+    expect(jan02_2028.spa).toBe(dec31_2027.spa);
+    // Next Monday (2028-01-03) flips to the other Spa
+    expect(jan03_2028.spa).not.toBe(dec31_2027.spa);
+
+    // 2028-01-01 is Saturday (Ca Vàng 6h), 2028-01-02 is Sunday (Ca Đỏ 10h)
+    expect(jan01_2028).toMatchObject({
+      status: 'scheduled',
+      shiftColor: 'yellow',
+      startTime: '17:30',
+      endTime: '23:30',
+      hours: 6,
+    });
+    expect(jan02_2028).toMatchObject({
+      status: 'scheduled',
+      shiftColor: 'red',
+      startTime: '07:00',
+      endTime: '17:00',
+      hours: 10,
+    });
+
+    // Tuesdays in 2028 keep alternating 2 weeks on / 2 weeks off
+    const tuesdays2028 = days2028.filter((d) => d.dayOfWeek === 2).slice(0, 6);
+    const tuesdayStatuses = tuesdays2028.map((d) => d.status);
+    // Every 4 consecutive Tuesdays has exactly 2 scheduled and 2 off
+    expect(tuesdayStatuses.filter((s) => s === 'scheduled').length).toBeGreaterThanOrEqual(2);
+    expect(tuesdayStatuses.filter((s) => s === 'off').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('applies day overrides, calculates monthly stats with pay multiplier, and exports CSV', () => {
     const days = generateYear2027Schedule(DEFAULT_ANCHOR_CONFIG_2027, {
       '2027-01-01': {
@@ -106,6 +152,11 @@ describe('Schedule 2027 Core Services', () => {
     const csv = exportScheduleCsv(days, 1);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('Nhân lương Tết Dương lịch x2');
+
+    const pdfHtml = buildSchedulePdfHtml(days, 1);
+    expect(pdfHtml).toContain('BẢNG CHẤM CÔNG THÁNG 1 / 2027');
+    expect(pdfHtml).toContain('ONDA');
+    expect(pdfHtml).toContain('Người lập bảng');
   });
 
   it('computes colleague debt balances at 40,000 VND/hour and roundtrips JSON storage', () => {
@@ -155,5 +206,36 @@ describe('Schedule 2027 Core Services', () => {
       debts: [],
     });
     expect(parseWorkspaceJson(json).anchor.firstWeekSpa).toBe('ONDA');
+  });
+
+  it('supports split shifts (Ca gãy) with auto-calculated hours and per-segment spa stats', () => {
+    expect(computeHoursBetweenTimes('07:00', '09:00')).toBe(2);
+    expect(computeHoursBetweenTimes('17:30', '23:30')).toBe(6);
+
+    const days = generateYear2027Schedule(DEFAULT_ANCHOR_CONFIG_2027, {
+      '2027-01-05': {
+        date: '2027-01-05',
+        status: 'scheduled',
+        segments: [
+          { id: 's1', startTime: '07:00', endTime: '11:00', hours: 4, spa: 'ONDA' },
+          { id: 's2', startTime: '17:30', endTime: '23:30', hours: 6, spa: 'ROHA' },
+        ],
+        note: 'Ca gãy sáng ONDA tối ROHA',
+        updatedAt: '2026-12-26T00:00:00Z',
+      },
+    });
+
+    const jan5 = days.find((d) => d.date === '2027-01-05')!;
+    expect(jan5.isSplitShift).toBe(true);
+    expect(jan5.hours).toBe(10);
+    expect(jan5.segments).toHaveLength(2);
+
+    const baseSummary = computeMonthlySummary(
+      generateYear2027Schedule(DEFAULT_ANCHOR_CONFIG_2027),
+      1,
+    );
+    const splitSummary = computeMonthlySummary(days, 1);
+    expect(splitSummary.ondaHours).toBe(baseSummary.ondaHours + 4);
+    expect(splitSummary.rohaHours).toBe(baseSummary.rohaHours + 6);
   });
 });

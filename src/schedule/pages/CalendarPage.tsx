@@ -1,4 +1,4 @@
-import { CalendarCheck2, Clock3, Sparkles } from 'lucide-react';
+import { CalendarCheck2, Clock3 } from 'lucide-react';
 import { CalendarMonthGrid } from '../components/CalendarMonthGrid';
 import { computeMonthlySummary } from '../services/monthlyStatsService';
 import { GeneratedWorkDay } from '../types/schedule';
@@ -66,24 +66,6 @@ export function CalendarPage({ month, monthDays, onSelectDay }: CalendarPageProp
           </p>
           <p className="text-[10px] text-on-surface-variant">{summary.rohaShifts} ca</p>
         </div>
-      </div>
-
-      {/* Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded bg-amber-400/50 ring-1 ring-amber-300/60" />
-            <span>Ca Vàng 6h (17:30–23:30)</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded bg-rose-500/50 ring-1 ring-rose-400/60" />
-            <span>Ca Đỏ 10h (07:00–17:00)</span>
-          </span>
-        </div>
-        <span className="inline-flex items-center gap-1 text-primary">
-          <Sparkles className="h-3 w-3" />
-          <span>Bấm vào từng ngày để chỉnh ca, nhân lương hoặc ghi chú</span>
-        </span>
       </div>
 
       <CalendarMonthGrid days={monthDays} onSelectDay={onSelectDay} />

@@ -1,17 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnchorSettingsModal } from './components/AnchorSettingsModal';
 import { DayShiftDrawer } from './components/DayShiftDrawer';
 import { ScheduleLayout, ScheduleSectionId } from './components/ScheduleLayout';
 import { CalendarPage } from './pages/CalendarPage';
 import { ColleagueDebtPage } from './pages/ColleagueDebtPage';
 import { MonthlySummaryPage } from './pages/MonthlySummaryPage';
-import { generateYear2027Schedule } from './services/scheduleGenerator';
+import { ScheduleAssistantPage } from './pages/ScheduleAssistantPage';
+import { generateYearSchedule } from './services/scheduleGenerator';
 import {
   exportWorkspaceJson,
   loadScheduleWorkspaceState,
   parseWorkspaceJson,
   saveScheduleWorkspaceState,
 } from './services/scheduleStorage';
+import { triggerDailyScheduleNotify } from './services/scheduleDailyNotifyService';
+import {
+  enableSchedulePreShiftPush,
+  isSchedulePushEnabled,
+} from './services/schedulePushService';
+import {
+  isOnlineNow,
+  pullScheduleFromCloud,
+  pushScheduleToCloud,
+  ScheduleSyncStatus,
+} from './services/scheduleSyncService';
 import {
   ColleagueDebtEntry,
   DayShiftOverride,
@@ -25,18 +37,118 @@ export function WorkScheduleApp() {
     loadScheduleWorkspaceState(),
   );
   const [activeSection, setActiveSection] = useState<ScheduleSectionId>('calendar');
+  const [selectedYear, setSelectedYear] = useState<number>(() =>
+    Math.max(2027, new Date().getFullYear()),
+  );
   const [selectedMonth, setSelectedMonth] = useState<number>(1);
   const [editingDay, setEditingDay] = useState<GeneratedWorkDay | null>(null);
   const [anchorModalOpen, setAnchorModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [online, setOnline] = useState<boolean>(() => isOnlineNow());
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(false);
+  const [testingDailyNotify, setTestingDailyNotify] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const syncingRef = useRef(false);
+
+  useEffect(() => {
+    void isSchedulePushEnabled().then(setPushEnabled);
+  }, []);
 
   useEffect(() => {
     saveScheduleWorkspaceState(workspace);
   }, [workspace]);
 
+  const syncPendingToCloud = useCallback(async (stateToSync: ScheduleWorkspaceState) => {
+    if (syncingRef.current || !isOnlineNow()) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    setSyncError(false);
+    try {
+      const res = await pushScheduleToCloud(stateToSync);
+      setWorkspace((prev) => ({
+        ...prev,
+        lastModifiedAt: prev.lastModifiedAt || res.updatedAt,
+        pendingSync: false,
+      }));
+    } catch {
+      setSyncError(true);
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, []);
+
+  // Listen for online / offline transitions and auto-sync when back online
+  useEffect(() => {
+    const handleOnline = () => {
+      setOnline(true);
+      const latest = loadScheduleWorkspaceState();
+      if (latest.pendingSync) {
+        void syncPendingToCloud(latest);
+      }
+    };
+    const handleOffline = () => {
+      setOnline(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [syncPendingToCloud]);
+
+  // Auto-push pending edits when online
+  useEffect(() => {
+    if (online && workspace.pendingSync) {
+      void syncPendingToCloud(workspace);
+    }
+  }, [online, workspace, syncPendingToCloud]);
+
+  // Initial pull from Supabase if online and no pending local edits
+  useEffect(() => {
+    if (!isOnlineNow() || workspace.pendingSync) return;
+    let active = true;
+    void pullScheduleFromCloud().then(({ state, updatedAt }) => {
+      if (!active || !state) return;
+      const localTs = workspace.lastModifiedAt ? Date.parse(workspace.lastModifiedAt) : 0;
+      const remoteTs = updatedAt ? Date.parse(updatedAt) : 0;
+      if (remoteTs > localTs) {
+        setWorkspace({ ...state, pendingSync: false });
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const syncStatus: ScheduleSyncStatus = !online
+    ? 'offline'
+    : syncing
+      ? 'syncing'
+      : syncError
+        ? 'error'
+        : workspace.pendingSync
+          ? 'pending'
+          : 'synced';
+
+  const mutateWorkspace = (
+    updater: (prev: ScheduleWorkspaceState) => ScheduleWorkspaceState,
+  ) => {
+    const nowIso = new Date().toISOString();
+    setWorkspace((prev) => ({
+      ...updater(prev),
+      lastModifiedAt: nowIso,
+      pendingSync: true,
+    }));
+  };
+
   const allDays = useMemo(
-    () => generateYear2027Schedule(workspace.anchor, workspace.overridesByDate),
-    [workspace.anchor, workspace.overridesByDate],
+    () => generateYearSchedule(selectedYear, workspace.anchor, workspace.overridesByDate),
+    [selectedYear, workspace.anchor, workspace.overridesByDate],
   );
 
   const monthDays = useMemo(
@@ -60,7 +172,11 @@ export function WorkScheduleApp() {
     void file.text().then((raw) => {
       try {
         const parsed = parseWorkspaceJson(raw);
-        setWorkspace(parsed);
+        setWorkspace({
+          ...parsed,
+          lastModifiedAt: new Date().toISOString(),
+          pendingSync: true,
+        });
         setNotice('Đã khôi phục dữ liệu từ file JSON thành công.');
       } catch {
         setNotice('File JSON không hợp lệ.');
@@ -69,7 +185,7 @@ export function WorkScheduleApp() {
   };
 
   const handleSaveOverride = (override: DayShiftOverride, newDebt?: ColleagueDebtEntry) => {
-    setWorkspace((prev) => ({
+    mutateWorkspace((prev) => ({
       ...prev,
       overridesByDate: {
         ...prev.overridesByDate,
@@ -85,7 +201,7 @@ export function WorkScheduleApp() {
   };
 
   const handleResetDay = (date: string) => {
-    setWorkspace((prev) => {
+    mutateWorkspace((prev) => {
       const nextOverrides = { ...prev.overridesByDate };
       delete nextOverrides[date];
       return { ...prev, overridesByDate: nextOverrides };
@@ -94,16 +210,16 @@ export function WorkScheduleApp() {
   };
 
   const handleSaveAnchor = (anchor: ScheduleAnchorConfig) => {
-    setWorkspace((prev) => ({ ...prev, anchor }));
+    mutateWorkspace((prev) => ({ ...prev, anchor }));
     setNotice('Đã cập nhật mốc lịch năm 2027.');
   };
 
   const handleAddDebt = (entry: ColleagueDebtEntry) => {
-    setWorkspace((prev) => ({ ...prev, debts: [entry, ...prev.debts] }));
+    mutateWorkspace((prev) => ({ ...prev, debts: [entry, ...prev.debts] }));
   };
 
   const handleToggleSettleDebt = (id: string) => {
-    setWorkspace((prev) => ({
+    mutateWorkspace((prev) => ({
       ...prev,
       debts: prev.debts.map((d) =>
         d.id === id
@@ -118,7 +234,7 @@ export function WorkScheduleApp() {
   };
 
   const handleDeleteDebt = (id: string) => {
-    setWorkspace((prev) => ({
+    mutateWorkspace((prev) => ({
       ...prev,
       debts: prev.debts.filter((d) => d.id !== id),
     }));
@@ -128,11 +244,49 @@ export function WorkScheduleApp() {
     <ScheduleLayout
       activeSection={activeSection}
       onSelectSection={setActiveSection}
+      selectedYear={selectedYear}
+      onSelectYear={setSelectedYear}
       selectedMonth={selectedMonth}
       onSelectMonth={setSelectedMonth}
       onOpenAnchorSettings={() => setAnchorModalOpen(true)}
       onExportJson={handleExportJson}
       onImportJson={handleImportJson}
+      syncStatus={syncStatus}
+      onSyncNow={() => void syncPendingToCloud(workspace)}
+      pushEnabled={pushEnabled}
+      pushBusy={pushBusy}
+      onEnablePush={() => {
+        if (pushBusy || pushEnabled) return;
+        setPushBusy(true);
+        void enableSchedulePreShiftPush()
+          .then(() => {
+            setPushEnabled(true);
+            setNotice('Đã bật Web Push nhắc trước giờ vào ca (~45 phút) trên thiết bị này.');
+          })
+          .catch((err) => {
+            setNotice(
+              err instanceof Error ? err.message : 'Không bật được Web Push Notification.',
+            );
+          })
+          .finally(() => setPushBusy(false));
+      }}
+      testingDailyNotify={testingDailyNotify}
+      onTestDailyNotify={() => {
+        if (testingDailyNotify) return;
+        setTestingDailyNotify(true);
+        void triggerDailyScheduleNotify()
+          .then((res) => {
+            setNotice(
+              `Đã gửi thông báo lịch (${res.date}): Telegram (${res.telegramSent}), Email (${res.emailSent}), Web Push (${res.pushSent ?? 0}).`,
+            );
+          })
+          .catch((err) => {
+            setNotice(
+              err instanceof Error ? err.message : 'Không thể gửi thông báo lịch.',
+            );
+          })
+          .finally(() => setTestingDailyNotify(false));
+      }}
     >
       {notice && (
         <div className="mb-4 flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs text-tertiary">
@@ -158,6 +312,9 @@ export function WorkScheduleApp() {
       {activeSection === 'summary' && (
         <MonthlySummaryPage
           allDays={allDays}
+          anchor={workspace.anchor}
+          debts={workspace.debts}
+          onUpdateAnchor={handleSaveAnchor}
           onOpenMonth={(month) => {
             setSelectedMonth(month);
             setActiveSection('calendar');
@@ -172,6 +329,15 @@ export function WorkScheduleApp() {
           onAddDebt={handleAddDebt}
           onToggleSettle={handleToggleSettleDebt}
           onDeleteDebt={handleDeleteDebt}
+        />
+      )}
+
+      {activeSection === 'assistant' && (
+        <ScheduleAssistantPage
+          allDays={allDays}
+          selectedMonth={selectedMonth}
+          anchor={workspace.anchor}
+          debts={workspace.debts}
         />
       )}
 

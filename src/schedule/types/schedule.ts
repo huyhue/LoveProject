@@ -18,6 +18,21 @@ export interface ScheduleAnchorConfig {
   tuesdayCycleOffset: 0 | 1 | 2 | 3;
   /** Mức quy đổi nợ đồng nghiệp mặc định (VNĐ/giờ) */
   hourlyDebtRateVnd: number;
+  /** Đơn giá lương dự kiến tại ONDA Spa (VNĐ/giờ) */
+  ondaHourlyRateVnd?: number;
+  /** Đơn giá lương dự kiến tại ROHA Spa (VNĐ/giờ) */
+  rohaHourlyRateVnd?: number;
+  /** Phụ cấp cố định hằng tháng (VNĐ/tháng) */
+  monthlyAllowanceVnd?: number;
+}
+
+export interface ShiftSegment {
+  id: string;
+  startTime: string;
+  endTime: string;
+  hours: number;
+  spa?: SpaId;
+  payMultiplier?: number;
 }
 
 export interface DayShiftOverride {
@@ -29,6 +44,7 @@ export interface DayShiftOverride {
   endTime?: string;
   hours?: number;
   payMultiplier?: number;
+  segments?: ShiftSegment[];
   colleagueName?: string;
   note?: string;
   updatedAt: string;
@@ -49,6 +65,8 @@ export interface GeneratedWorkDay {
   hours: number;
   payMultiplier: number;
   effectiveHours: number;
+  segments: ShiftSegment[];
+  isSplitShift: boolean;
   colleagueName: string;
   note: string;
   isOverridden: boolean;
@@ -72,4 +90,6 @@ export interface ScheduleWorkspaceState {
   anchor: ScheduleAnchorConfig;
   overridesByDate: Record<string, DayShiftOverride>;
   debts: ColleagueDebtEntry[];
+  lastModifiedAt?: string;
+  pendingSync?: boolean;
 }

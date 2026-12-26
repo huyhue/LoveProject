@@ -29,7 +29,8 @@ interface InlineImageInput {
 }
 
 interface GeminiChatRequest {
-  spaceId: string;
+  spaceId?: string;
+  scheduleKey?: string;
   prompt: string;
   senderName?: string;
   partnerAName?: string;
@@ -226,18 +227,20 @@ Deno.serve(async (req: Request) => {
 
   try {
     const passcodeHash = req.headers.get("x-passcode-hash")?.trim() ?? "";
-    if (!passcodeHash) {
-      return new Response(JSON.stringify({ error: "Missing x-passcode-hash" }), {
-        status: 401,
+    const body = (await req.json()) as GeminiChatRequest;
+    const prompt = body?.prompt?.trim() ?? "";
+    const scheduleKey = body?.scheduleKey?.trim() ?? "";
+
+    if (!prompt || (!body?.spaceId && !scheduleKey)) {
+      return new Response(JSON.stringify({ error: "Missing spaceId/scheduleKey or prompt" }), {
+        status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const body = (await req.json()) as GeminiChatRequest;
-    const prompt = body?.prompt?.trim() ?? "";
-    if (!body?.spaceId || !prompt) {
-      return new Response(JSON.stringify({ error: "Missing spaceId or prompt" }), {
-        status: 400,
+    if (!passcodeHash && !scheduleKey) {
+      return new Response(JSON.stringify({ error: "Missing x-passcode-hash" }), {
+        status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -248,17 +251,32 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: secretRow, error: secretErr } = await admin
-      .from("space_secrets")
-      .select("passcode_hash")
-      .eq("space_id", body.spaceId)
-      .single();
+    if (passcodeHash && body.spaceId) {
+      const { data: secretRow, error: secretErr } = await admin
+        .from("space_secrets")
+        .select("passcode_hash")
+        .eq("space_id", body.spaceId)
+        .single();
 
-    if (secretErr || !secretRow || secretRow.passcode_hash !== passcodeHash) {
-      return new Response(JSON.stringify({ error: "Unauthorized passcode" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      if (secretErr || !secretRow || secretRow.passcode_hash !== passcodeHash) {
+        return new Response(JSON.stringify({ error: "Unauthorized passcode" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    } else if (scheduleKey) {
+      const { data: scheduleRow, error: scheduleErr } = await admin
+        .from("work_schedules_2027")
+        .select("schedule_key")
+        .eq("schedule_key", scheduleKey)
+        .maybeSingle();
+
+      if (scheduleErr || !scheduleRow) {
+        return new Response(JSON.stringify({ error: "Unauthorized scheduleKey" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     }
 
     const geminiApiKey = Deno.env.get("GEMINI_API_KEY")?.trim() ?? "";

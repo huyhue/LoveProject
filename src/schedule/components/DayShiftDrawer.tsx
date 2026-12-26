@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { RotateCcw, Save, X } from 'lucide-react';
+import { Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { computeHoursBetweenTimes } from '../services/scheduleGenerator';
 import {
   ColleagueDebtEntry,
   DayShiftOverride,
   GeneratedWorkDay,
+  ShiftSegment,
   ShiftStatus,
   SpaId,
 } from '../types/schedule';
@@ -25,6 +27,60 @@ const STATUS_OPTIONS: ReadonlyArray<{ id: ShiftStatus; label: string }> = [
   { id: 'covered_by', label: 'Nhờ đồng nghiệp làm giúp (-)' },
 ];
 
+const HOUR_OPTIONS_24 = Array.from({ length: 24 }, (_, idx) =>
+  String(idx + 1).padStart(2, '0'),
+);
+const MINUTE_OPTIONS_15 = ['00', '15', '30', '45'] as const;
+
+function Time24Picker15m({
+  label,
+  value,
+  onChange,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+}) {
+  const [rawH = '07', rawM = '00'] = value.split(':');
+  const hourVal = rawH === '00' ? '24' : rawH.padStart(2, '0');
+  const minVal = MINUTE_OPTIONS_15.includes(rawM as (typeof MINUTE_OPTIONS_15)[number])
+    ? rawM
+    : '00';
+
+  return (
+    <div className="space-y-1">
+      <span className="text-[10px] text-on-surface-variant">{label}</span>
+      <div className="flex items-center gap-1">
+        <select
+          aria-label={`${label} (giờ)`}
+          value={hourVal}
+          onChange={(e) => onChange(`${e.target.value}:${minVal}`)}
+          className="min-h-[34px] w-full rounded-lg border border-white/15 bg-black/40 px-1.5 text-xs text-tertiary"
+        >
+          {HOUR_OPTIONS_24.map((h) => (
+            <option key={h} value={h}>
+              {h}h
+            </option>
+          ))}
+        </select>
+        <span className="text-on-surface-variant">:</span>
+        <select
+          aria-label={`${label} (phút)`}
+          value={minVal}
+          onChange={(e) => onChange(`${hourVal}:${e.target.value}`)}
+          className="min-h-[34px] w-full rounded-lg border border-white/15 bg-black/40 px-1.5 text-xs text-tertiary"
+        >
+          {MINUTE_OPTIONS_15.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
 export function DayShiftDrawer({
   day,
   hourlyDebtRateVnd,
@@ -34,9 +90,9 @@ export function DayShiftDrawer({
 }: DayShiftDrawerProps) {
   const [spa, setSpa] = useState<SpaId>('ONDA');
   const [status, setStatus] = useState<ShiftStatus>('scheduled');
-  const [startTime, setStartTime] = useState('17:30');
-  const [endTime, setEndTime] = useState('23:30');
-  const [hours, setHours] = useState('6');
+  const [segments, setSegments] = useState<ShiftSegment[]>([
+    { id: 'seg-1', startTime: '17:30', endTime: '23:30', hours: 6, spa: 'ONDA' },
+  ]);
   const [payMultiplier, setPayMultiplier] = useState('1');
   const [colleagueName, setColleagueName] = useState('');
   const [note, setNote] = useState('');
@@ -46,9 +102,24 @@ export function DayShiftDrawer({
     if (!day) return;
     setSpa(day.spa);
     setStatus(day.status);
-    setStartTime(day.startTime || '17:30');
-    setEndTime(day.endTime || '23:30');
-    setHours(String(day.hours));
+    if (day.segments.length > 0) {
+      setSegments(
+        day.segments.map((s) => ({
+          ...s,
+          spa: s.spa ?? day.spa,
+        })),
+      );
+    } else {
+      setSegments([
+        {
+          id: 'seg-1',
+          startTime: day.startTime || '17:30',
+          endTime: day.endTime || '23:30',
+          hours: day.hours > 0 ? day.hours : 6,
+          spa: day.spa,
+        },
+      ]);
+    }
     setPayMultiplier(String(day.payMultiplier || 1));
     setColleagueName(day.colleagueName);
     setNote(day.note);
@@ -67,18 +138,61 @@ export function DayShiftDrawer({
   if (!day) return null;
 
   const isDebtEligible = status === 'covered_for' || status === 'covered_by';
-  const parsedHours = Math.max(0, Number(hours) || 0);
+  const totalSegmentHours =
+    status === 'off'
+      ? 0
+      : Math.round(segments.reduce((sum, s) => sum + (Number(s.hours) || 0), 0) * 100) / 100;
   const parsedMultiplier = Math.max(0.5, Number(payMultiplier) || 1);
+
+  const updateSegment = (index: number, patch: Partial<ShiftSegment>) => {
+    setSegments((prev) =>
+      prev.map((seg, i) => {
+        if (i !== index) return seg;
+        const next = { ...seg, ...patch };
+        if (patch.startTime !== undefined || patch.endTime !== undefined) {
+          const autoHours = computeHoursBetweenTimes(next.startTime, next.endTime);
+          if (autoHours > 0) {
+            next.hours = autoHours;
+          }
+        }
+        return next;
+      }),
+    );
+  };
+
+  const addSplitSegment = () => {
+    setStatus((prev) => (prev === 'off' ? 'scheduled' : prev));
+    setSegments((prev) => [
+      ...prev,
+      {
+        id: `seg-${Date.now()}-${prev.length + 1}`,
+        startTime: '17:30',
+        endTime: '23:30',
+        hours: 6,
+        spa,
+      },
+    ]);
+  };
+
+  const removeSegment = (index: number) => {
+    setSegments((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const isSplit = status !== 'off' && segments.length >= 2;
+    const primary = segments[0];
+
     const override: DayShiftOverride = {
       date: day.date,
       spa,
       status,
-      startTime: status === 'off' ? '' : startTime,
-      endTime: status === 'off' ? '' : endTime,
-      hours: status === 'off' ? 0 : parsedHours,
+      startTime: status === 'off' ? '' : (primary?.startTime ?? '17:30'),
+      endTime: status === 'off' ? '' : (primary?.endTime ?? '23:30'),
+      hours: status === 'off' ? 0 : totalSegmentHours,
+      segments: isSplit
+        ? segments.map((s) => ({ ...s, spa: s.spa ?? spa }))
+        : undefined,
       payMultiplier: parsedMultiplier,
       colleagueName: colleagueName.trim() || undefined,
       note: note.trim() || undefined,
@@ -86,15 +200,17 @@ export function DayShiftDrawer({
     };
 
     let newDebt: ColleagueDebtEntry | undefined;
-    if (isDebtEligible && createDebtEntry && colleagueName.trim() && parsedHours > 0) {
+    if (isDebtEligible && createDebtEntry && colleagueName.trim() && totalSegmentHours > 0) {
       newDebt = {
         id: `debt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         date: day.date,
         colleagueName: colleagueName.trim(),
         direction: status === 'covered_for' ? 'owed_to_me' : 'i_owe',
-        hours: parsedHours,
+        hours: totalSegmentHours,
         ratePerHour: hourlyDebtRateVnd,
-        note: note.trim() || `${status === 'covered_for' ? 'Làm giúp' : 'Nhờ giúp'} ngày ${day.date}`,
+        note:
+          note.trim() ||
+          `${status === 'covered_for' ? 'Làm giúp' : 'Nhờ giúp'} ngày ${day.date}`,
         settled: false,
       };
     }
@@ -142,9 +258,9 @@ export function DayShiftDrawer({
                 type="button"
                 onClick={() => {
                   setStatus('scheduled');
-                  setStartTime('17:30');
-                  setEndTime('23:30');
-                  setHours('6');
+                  setSegments([
+                    { id: 'seg-1', startTime: '17:30', endTime: '23:30', hours: 6, spa },
+                  ]);
                 }}
                 className="rounded-full border border-amber-300/40 bg-amber-400/15 px-3 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-400/25"
               >
@@ -154,9 +270,9 @@ export function DayShiftDrawer({
                 type="button"
                 onClick={() => {
                   setStatus('scheduled');
-                  setStartTime('07:00');
-                  setEndTime('17:00');
-                  setHours('10');
+                  setSegments([
+                    { id: 'seg-1', startTime: '07:00', endTime: '17:00', hours: 10, spa },
+                  ]);
                 }}
                 className="rounded-full border border-rose-400/40 bg-rose-500/15 px-3 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/25"
               >
@@ -165,9 +281,19 @@ export function DayShiftDrawer({
               <button
                 type="button"
                 onClick={() => {
-                  setStatus('off');
-                  setHours('0');
+                  setStatus('scheduled');
+                  setSegments([
+                    { id: 'seg-1', startTime: '07:00', endTime: '11:00', hours: 4, spa },
+                    { id: 'seg-2', startTime: '17:30', endTime: '23:30', hours: 6, spa },
+                  ]);
                 }}
+                className="rounded-full border border-violet-400/40 bg-violet-500/15 px-3 py-1 text-[11px] font-medium text-violet-200 hover:bg-violet-500/25"
+              >
+                Ca gãy Sáng+Tối (10h)
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatus('off')}
                 className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] text-on-surface-variant hover:text-tertiary"
               >
                 Nghỉ (0h)
@@ -177,10 +303,14 @@ export function DayShiftDrawer({
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1">
-              <span className="text-on-surface-variant">Spa làm việc</span>
+              <span className="text-on-surface-variant">Spa mặc định ngày</span>
               <select
                 value={spa}
-                onChange={(e) => setSpa(e.target.value as SpaId)}
+                onChange={(e) => {
+                  const nextSpa = e.target.value as SpaId;
+                  setSpa(nextSpa);
+                  setSegments((prev) => prev.map((s) => ({ ...s, spa: nextSpa })));
+                }}
                 className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/40 px-3 text-xs text-tertiary"
               >
                 <option value="ONDA">ONDA</option>
@@ -205,38 +335,85 @@ export function DayShiftDrawer({
           </div>
 
           {status !== 'off' && (
-            <div className="grid grid-cols-3 gap-2.5">
-              <label className="space-y-1">
-                <span className="text-on-surface-variant">Giờ vào</span>
-                <input
-                  type="text"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-on-surface-variant">Giờ ra</span>
-                <input
-                  type="text"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-on-surface-variant">Số giờ</span>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="24"
-                  value={hours}
-                  onChange={(e) => setHours(e.target.value)}
-                  aria-label="Số giờ làm"
-                  className="min-h-[38px] w-full rounded-xl border border-white/15 bg-black/35 px-3 text-xs text-tertiary"
-                />
-              </label>
+            <div className="space-y-2.5 rounded-2xl border border-white/10 bg-black/25 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-tertiary">
+                  Khung giờ làm ({segments.length >= 2 ? `Ca gãy · ${segments.length} ca` : '1 ca'} ·{' '}
+                  {totalSegmentHours}h)
+                </span>
+                <button
+                  type="button"
+                  onClick={addSplitSegment}
+                  className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-200 hover:bg-violet-500/25"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Thêm ca</span>
+                </button>
+              </div>
+
+              {segments.map((seg, idx) => (
+                <div
+                  key={seg.id}
+                  className="space-y-2 rounded-xl border border-white/10 bg-black/30 p-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-primary">Ca {idx + 1}</span>
+                    <div className="flex items-center gap-2">
+                      {segments.length >= 2 && (
+                        <select
+                          value={seg.spa ?? spa}
+                          onChange={(e) =>
+                            updateSegment(idx, { spa: e.target.value as SpaId })
+                          }
+                          aria-label={`Spa ca ${idx + 1}`}
+                          className="rounded-lg border border-white/15 bg-black/40 px-2 py-0.5 text-[11px] text-tertiary"
+                        >
+                          <option value="ONDA">ONDA</option>
+                          <option value="ROHA">ROHA</option>
+                        </select>
+                      )}
+                      {segments.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeSegment(idx)}
+                          aria-label={`Xóa ca ${idx + 1}`}
+                          className="rounded p-1 text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_78px]">
+                    <Time24Picker15m
+                      label="Giờ vào"
+                      value={seg.startTime}
+                      onChange={(next) => updateSegment(idx, { startTime: next })}
+                    />
+                    <Time24Picker15m
+                      label="Giờ ra"
+                      value={seg.endTime}
+                      onChange={(next) => updateSegment(idx, { endTime: next })}
+                    />
+                    <label className="space-y-1">
+                      <span className="text-[10px] text-on-surface-variant">Số giờ</span>
+                      <input
+                        type="number"
+                        step="0.25"
+                        min="0"
+                        max="24"
+                        value={seg.hours}
+                        onChange={(e) =>
+                          updateSegment(idx, { hours: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        aria-label={`Số giờ ca ${idx + 1}`}
+                        className="min-h-[34px] w-full rounded-lg border border-white/15 bg-black/35 px-2.5 text-xs text-tertiary"
+                      />
+                    </label>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
@@ -290,9 +467,9 @@ export function DayShiftDrawer({
                 className="h-3.5 w-3.5 accent-primary"
               />
               <span>
-                Tự động ghi vào Sổ nợ đồng nghiệp ({parsedHours}h ×{' '}
+                Tự động ghi vào Sổ nợ đồng nghiệp ({totalSegmentHours}h ×{' '}
                 {hourlyDebtRateVnd.toLocaleString('vi-VN')}đ ={' '}
-                {(parsedHours * hourlyDebtRateVnd).toLocaleString('vi-VN')}đ)
+                {(totalSegmentHours * hourlyDebtRateVnd).toLocaleString('vi-VN')}đ)
               </span>
             </label>
           )}

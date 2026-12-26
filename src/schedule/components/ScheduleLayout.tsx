@@ -1,53 +1,73 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
+  BellRing,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Download,
+  Cloud,
+  CloudOff,
   ExternalLink,
   Menu,
+  RefreshCw,
   SlidersHorizontal,
-  Upload,
+  Sparkles,
   Wallet,
   X,
 } from 'lucide-react';
+import { ScheduleSyncStatus } from '../services/scheduleSyncService';
 
-export type ScheduleSectionId = 'calendar' | 'summary' | 'debts';
+export type ScheduleSectionId = 'calendar' | 'summary' | 'debts' | 'assistant';
 
 export const SCHEDULE_NAV_ITEMS: ReadonlyArray<{
   id: ScheduleSectionId;
   label: string;
   icon: typeof CalendarDays;
 }> = [
-  { id: 'calendar', label: 'Lịch làm việc 2027', icon: CalendarDays },
+  { id: 'calendar', label: 'Lịch làm việc', icon: CalendarDays },
   { id: 'summary', label: 'Thống kê giờ làm', icon: BarChart3 },
   { id: 'debts', label: 'Sổ nợ đồng nghiệp', icon: Wallet },
+  { id: 'assistant', label: 'Hỏi đáp Gemini AI', icon: Sparkles },
 ];
 
 export interface ScheduleLayoutProps {
   readonly activeSection: ScheduleSectionId;
   readonly onSelectSection: (section: ScheduleSectionId) => void;
+  readonly selectedYear?: number;
+  readonly onSelectYear?: (year: number) => void;
   readonly selectedMonth: number;
   readonly onSelectMonth: (month: number) => void;
   readonly onOpenAnchorSettings?: () => void;
   readonly onExportJson: () => void;
   readonly onImportJson: (file: File) => void;
+  readonly syncStatus?: ScheduleSyncStatus;
+  readonly onSyncNow?: () => void;
+  readonly onTestDailyNotify?: () => void;
+  readonly testingDailyNotify?: boolean;
+  readonly pushEnabled?: boolean;
+  readonly pushBusy?: boolean;
+  readonly onEnablePush?: () => void;
   readonly children: React.ReactNode;
 }
 
 export function ScheduleLayout({
   activeSection,
   onSelectSection,
+  selectedYear = 2027,
+  onSelectYear,
   selectedMonth,
   onSelectMonth,
   onOpenAnchorSettings,
-  onExportJson,
-  onImportJson,
+  syncStatus = 'synced',
+  onSyncNow,
+  onTestDailyNotify,
+  testingDailyNotify = false,
+  pushEnabled = false,
+  pushBusy = false,
+  onEnablePush,
   children,
 }: ScheduleLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -89,6 +109,49 @@ export function ScheduleLayout({
 
   const sidebarFooter = (
     <div className="space-y-2 border-t border-white/10 pt-3">
+      {onTestDailyNotify && (
+        <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-2.5 text-[11px]">
+          <div className="flex items-center gap-1.5 font-semibold text-emerald-200">
+            <BellRing className="h-3.5 w-3.5 shrink-0" />
+            <span>Tự động báo 07:00 sáng</span>
+          </div>
+          <div className="mt-2 space-y-1.5">
+            {onEnablePush && (
+              <button
+                type="button"
+                disabled={pushBusy || pushEnabled}
+                onClick={() => {
+                  onEnablePush();
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex min-h-[30px] w-full items-center justify-center rounded-lg border px-2 text-[11px] font-medium transition disabled:opacity-75 ${
+                  pushEnabled
+                    ? 'border-emerald-400/40 bg-emerald-500/25 text-emerald-100'
+                    : 'border-primary/40 bg-primary/20 text-tertiary hover:bg-primary/30'
+                }`}
+              >
+                {pushBusy
+                  ? 'Đang bật Web Push...'
+                  : pushEnabled
+                    ? 'Đã bật Web Push trên máy này'
+                    : 'Bật Web Push nhắc trước ca'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={testingDailyNotify}
+              onClick={() => {
+                onTestDailyNotify();
+                setMobileMenuOpen(false);
+              }}
+              className="flex min-h-[30px] w-full items-center justify-center rounded-lg border border-emerald-400/30 bg-emerald-500/20 px-2 text-[11px] font-medium text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
+            >
+              {testingDailyNotify ? 'Đang gửi thử...' : 'Gửi thử thông báo'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {onOpenAnchorSettings && (
         <button
           type="button"
@@ -103,25 +166,6 @@ export function ScheduleLayout({
         </button>
       )}
 
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          onClick={onExportJson}
-          className="flex min-h-[34px] items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2 text-[11px] font-medium text-tertiary hover:bg-white/10"
-        >
-          <Download className="h-3 w-3" />
-          <span>Xuất JSON</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="flex min-h-[34px] items-center justify-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2 text-[11px] font-medium text-tertiary hover:bg-white/10"
-        >
-          <Upload className="h-3 w-3" />
-          <span>Nhập JSON</span>
-        </button>
-      </div>
-
       <a
         href="/"
         className="flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-black/25 px-3 text-[11px] text-on-surface-variant hover:text-tertiary"
@@ -134,17 +178,6 @@ export function ScheduleLayout({
 
   return (
     <div className="flex min-h-[100dvh] bg-[#13090d] text-on-surface">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="application/json,.json"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onImportJson(file);
-          e.target.value = '';
-        }}
-      />
 
       {/* Desktop Sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#1a0d12] p-4 lg:flex">
@@ -155,7 +188,7 @@ export function ScheduleLayout({
             </div>
             <div className="min-w-0">
               <p className="truncate font-display text-sm font-semibold text-tertiary">
-                Lịch Làm Việc 2027
+                Lịch Làm Việc {selectedYear}
               </p>
               <p className="text-[11px] text-secondary">ONDA &amp; ROHA Spa</p>
             </div>
@@ -179,15 +212,79 @@ export function ScheduleLayout({
             </button>
             <div>
               <p className="hidden text-[11px] text-on-surface-variant sm:block">
-                Workspace 2027 · React Offline
+                Workspace Vợ GiaHuy
               </p>
               <h1 className="font-display text-base font-semibold text-tertiary">
-                {activeNav?.label ?? 'Lịch làm việc 2027'}
+                {activeSection === 'calendar'
+                  ? `Lịch làm việc ${selectedYear}`
+                  : (activeNav?.label ?? `Lịch làm việc ${selectedYear}`)}
               </h1>
             </div>
           </div>
 
-          {activeSection === 'calendar' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onSyncNow && (
+              <button
+                type="button"
+                onClick={onSyncNow}
+                title="Đồng bộ dữ liệu lịch lên Cloud"
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition ${
+                  syncStatus === 'offline'
+                    ? 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+                    : syncStatus === 'pending'
+                      ? 'border-primary/40 bg-primary/15 text-primary'
+                      : syncStatus === 'error'
+                        ? 'border-rose-400/35 bg-rose-500/15 text-rose-200'
+                        : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                }`}
+              >
+                {syncStatus === 'offline' ? (
+                  <CloudOff className="h-3.5 w-3.5" />
+                ) : syncStatus === 'syncing' ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {syncStatus === 'offline'
+                    ? 'Offline · Lưu cục bộ'
+                    : syncStatus === 'syncing'
+                      ? 'Đang đồng bộ...'
+                      : syncStatus === 'pending'
+                        ? 'Chờ đồng bộ'
+                        : syncStatus === 'error'
+                          ? 'Lỗi đồng bộ · Thử lại'
+                          : 'Đã đồng bộ'}
+                </span>
+              </button>
+            )}
+
+            {onSelectYear && (
+              <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-black/40 px-1.5 py-0.5">
+                <button
+                  type="button"
+                  disabled={selectedYear <= 2027}
+                  onClick={() => onSelectYear(Math.max(2027, selectedYear - 1))}
+                  aria-label="Năm trước"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-tertiary hover:bg-white/10 disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[44px] text-center text-xs font-bold tabular-nums text-primary">
+                  {selectedYear}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onSelectYear(selectedYear + 1)}
+                  aria-label="Năm sau"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-tertiary hover:bg-white/10"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {activeSection === 'calendar' && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -202,12 +299,12 @@ export function ScheduleLayout({
               <select
                 value={selectedMonth}
                 onChange={(e) => onSelectMonth(Number(e.target.value))}
-                aria-label="Chọn tháng 2027"
+                aria-label={`Chọn tháng ${selectedYear}`}
                 className="min-h-[34px] rounded-xl border border-white/15 bg-black/40 px-3 text-xs font-medium text-tertiary focus:border-primary focus:outline-none"
               >
                 {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
                   <option key={m} value={m}>
-                    Tháng {m} / 2027
+                    Tháng {m} / {selectedYear}
                   </option>
                 ))}
               </select>
@@ -223,6 +320,7 @@ export function ScheduleLayout({
               </button>
             </div>
           )}
+          </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6">{children}</main>

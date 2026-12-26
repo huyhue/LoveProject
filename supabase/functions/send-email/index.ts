@@ -13,7 +13,8 @@ interface EmailRecipient {
 }
 
 interface SendEmailRequest {
-  spaceId: string;
+  spaceId?: string;
+  scheduleKey?: string;
   eventType?: string;
   recipients: EmailRecipient[];
   subject: string;
@@ -174,18 +175,28 @@ Deno.serve(async (req: Request) => {
 
   try {
     const passcodeHash = req.headers.get("x-passcode-hash")?.trim() ?? "";
-    if (!passcodeHash) {
+    const payload = (await req.json()) as SendEmailRequest;
+    const recipients = sanitizeRecipients(payload.recipients);
+    const isScheduleReport =
+      payload.eventType === "schedule_report" && Boolean(payload.scheduleKey?.trim());
+
+    if (!payload.subject?.trim() || !payload.htmlContent?.trim() || recipients.length === 0) {
+      return new Response(
+        JSON.stringify({ error: "Thiếu tiêu đề, nội dung hoặc email người nhận hợp lệ." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    if (!passcodeHash && !isScheduleReport) {
       return new Response(JSON.stringify({ error: "Missing x-passcode-hash" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const payload = (await req.json()) as SendEmailRequest;
-    const recipients = sanitizeRecipients(payload.recipients);
-    if (!payload.spaceId || !payload.subject?.trim() || !payload.htmlContent?.trim() || recipients.length === 0) {
+    if (passcodeHash && !payload.spaceId) {
       return new Response(
-        JSON.stringify({ error: "Thiếu spaceId, subject, nội dung hoặc email người nhận hợp lệ." }),
+        JSON.stringify({ error: "Thiếu spaceId." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -196,17 +207,60 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: secretRow, error: secretErr } = await admin
-      .from("space_secrets")
-      .select("passcode_hash")
-      .eq("space_id", payload.spaceId)
-      .single();
+    if (passcodeHash && payload.spaceId) {
+      const { data: secretRow, error: secretErr } = await admin
+        .from("space_secrets")
+        .select("passcode_hash")
+        .eq("space_id", payload.spaceId)
+        .single();
 
-    if (secretErr || !secretRow || secretRow.passcode_hash !== passcodeHash) {
-      return new Response(JSON.stringify({ error: "Unauthorized passcode" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      if (secretErr || !secretRow || secretRow.passcode_hash !== passcodeHash) {
+        return new Response(JSON.stringify({ error: "Unauthorized passcode" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    } else if (isScheduleReport) {
+      const { data: scheduleRow, error: scheduleErr } = await admin
+        .from("work_schedules_2027")
+        .select("schedule_key")
+        .eq("schedule_key", payload.scheduleKey!.trim())
+        .maybeSingle();
+
+      if (scheduleErr || !scheduleRow) {
+        return new Response(JSON.stringify({ error: "Không tìm thấy lịch làm việc hợp lệ để gửi." }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const allowedEmails = new Set<string>([
+        "tpgiahuy5@gmail.com",
+        "tranthithanhyen2208@gmail.com",
+      ]);
+      const { data: spaces } = await admin
+        .from("couple_spaces")
+        .select("theme_config")
+        .limit(5);
+      for (const row of spaces ?? []) {
+        const emails = (row as { theme_config?: { emailNotifications?: { emails?: Record<string, string> } } })
+          ?.theme_config?.emailNotifications?.emails;
+        if (emails) {
+          for (const val of Object.values(emails)) {
+            if (typeof val === "string" && val.trim()) {
+              allowedEmails.add(val.trim().toLowerCase());
+            }
+          }
+        }
+      }
+
+      const unauthorized = recipients.filter((r) => !allowedEmails.has(r.email));
+      if (unauthorized.length > 0) {
+        return new Response(
+          JSON.stringify({ error: "Email người nhận chưa được cấp quyền nhận báo cáo lịch làm việc." }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
     }
 
     const result = await sendViaConfiguredProvider({

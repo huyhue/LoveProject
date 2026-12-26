@@ -89,8 +89,11 @@ export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps)
                       );
                     }
 
-                    const isYellow = day.shiftColor === 'yellow' && day.status !== 'off';
-                    const isRed = day.shiftColor === 'red' && day.status !== 'off';
+                    const isWorking = day.status !== 'off' && day.hours > 0;
+                    const isOndaDay = isWorking && day.spa === 'ONDA';
+                    const isRohaDay = isWorking && day.spa === 'ROHA';
+                    const isSplit = day.isSplitShift && day.status !== 'off';
+                    const isRed = !isSplit && day.shiftColor === 'red' && day.status !== 'off';
 
                     return (
                       <button
@@ -98,20 +101,22 @@ export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps)
                         type="button"
                         onClick={() => onSelectDay?.(day)}
                         className={`group flex min-h-[96px] flex-col justify-between border-l border-white/10 p-2 text-left transition hover:brightness-110 ${
-                          isRed
-                            ? 'bg-rose-500/18 hover:bg-rose-500/25'
-                            : isYellow
-                              ? 'bg-amber-400/15 hover:bg-amber-400/22'
-                              : 'bg-transparent hover:bg-white/[0.04]'
+                          isOndaDay
+                            ? 'bg-pink-500/30 hover:bg-pink-500/40'
+                            : isRohaDay
+                              ? 'bg-emerald-500/30 hover:bg-emerald-500/40'
+                              : day.spa === 'ONDA'
+                                ? 'bg-pink-500/10 hover:bg-pink-500/20'
+                                : 'bg-emerald-500/10 hover:bg-emerald-500/20'
                         }`}
                       >
                         <div className="flex w-full items-center justify-between gap-1">
                           <span
                             className={`tabular-nums text-xs font-bold ${
-                              isRed
-                                ? 'text-rose-200'
-                                : isYellow
-                                  ? 'text-amber-200'
+                              isOndaDay
+                                ? 'text-pink-200'
+                                : isRohaDay
+                                  ? 'text-emerald-200'
                                   : 'text-on-surface-variant'
                             }`}
                           >
@@ -134,18 +139,40 @@ export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps)
 
                         {day.status !== 'off' && day.hours > 0 ? (
                           <div className="space-y-0.5">
-                            <span
-                              className={`inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                                isRed
-                                  ? 'bg-rose-500/30 text-rose-100'
-                                  : 'bg-amber-400/25 text-amber-100'
-                              }`}
-                            >
-                              {day.hours}h
-                            </span>
-                            <p className="tabular-nums text-[10px] text-tertiary/90">
-                              {day.startTime}–{day.endTime}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  isSplit
+                                    ? 'bg-violet-500/35 text-violet-100'
+                                    : isRed
+                                      ? 'bg-rose-500/30 text-rose-100'
+                                      : 'bg-amber-400/25 text-amber-100'
+                                }`}
+                              >
+                                {day.hours}h
+                              </span>
+                              {isSplit && (
+                                <span className="rounded bg-violet-400/25 px-1 py-0.5 text-[9px] font-semibold text-violet-200">
+                                  Ca gãy
+                                </span>
+                              )}
+                            </div>
+                            {isSplit ? (
+                              <div className="space-y-0.5">
+                                {day.segments.slice(0, 2).map((seg) => (
+                                  <p
+                                    key={seg.id}
+                                    className="tabular-nums text-[9px] text-tertiary/90"
+                                  >
+                                    {seg.startTime}–{seg.endTime}
+                                  </p>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="tabular-nums text-[10px] text-tertiary/90">
+                                {day.startTime}–{day.endTime}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <span className="text-[10px] text-on-surface-variant/60">Nghỉ</span>

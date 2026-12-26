@@ -47,5 +47,7 @@ export function parseWorkspaceJson(raw: string): ScheduleWorkspaceState {
         ? parsed.overridesByDate
         : {},
     debts: Array.isArray(parsed.debts) ? parsed.debts : [],
+    lastModifiedAt: typeof parsed.lastModifiedAt === 'string' ? parsed.lastModifiedAt : undefined,
+    pendingSync: Boolean(parsed.pendingSync),
   };
 }
