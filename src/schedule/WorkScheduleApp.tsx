@@ -338,6 +338,8 @@ export function WorkScheduleApp() {
           selectedMonth={selectedMonth}
           anchor={workspace.anchor}
           debts={workspace.debts}
+          onApplyDayOverride={(_date, override) => handleSaveOverride(override)}
+          onAddDebt={handleAddDebt}
         />
       )}
 

@@ -5,23 +5,39 @@ import {
 } from '../../services/supabaseClient';
 import {
   ColleagueDebtEntry,
+  DayShiftOverride,
   GeneratedWorkDay,
   ScheduleAnchorConfig,
+  ShiftStatus,
+  SpaId,
 } from '../types/schedule';
-import {
-  computeColleagueDebtTotals,
-  formatScheduleVnd,
-} from './colleagueDebtService';
+import { computeColleagueDebtTotals, formatScheduleVnd } from './colleagueDebtService';
 import { computeYear2027MonthlySummaries } from './monthlyStatsService';
 import { isOnlineNow } from './scheduleSyncService';
 
 const SCHEDULE_KEY = 'default-2027';
+
+export interface ScheduleAiAction {
+  type: 'none' | 'update_day' | 'add_debt';
+  date?: string;
+  spa?: SpaId;
+  status?: ShiftStatus;
+  startTime?: string;
+  endTime?: string;
+  hours?: number;
+  payMultiplier?: number;
+  colleagueName?: string;
+  note?: string;
+  debtDirection?: 'owed_to_me' | 'i_owe';
+  debtHours?: number;
+}
 
 export interface ScheduleAiMessage {
   id: string;
   role: 'user' | 'model';
   text: string;
   model?: string;
+  actionSummary?: string;
   createdAt: string;
 }
 
@@ -30,6 +46,99 @@ export interface ScheduleAiContextInput {
   readonly selectedMonth: number;
   readonly anchor: ScheduleAnchorConfig;
   readonly debts: readonly ColleagueDebtEntry[];
+}
+
+export const SCHEDULE_AI_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    reply: { type: 'STRING' },
+    action: {
+      type: 'OBJECT',
+      properties: {
+        type: { type: 'STRING', enum: ['none', 'update_day', 'add_debt'] },
+        date: { type: 'STRING' },
+        spa: { type: 'STRING', enum: ['ONDA', 'ROHA'] },
+        status: {
+          type: 'STRING',
+          enum: ['scheduled', 'off', 'overtime', 'swapped', 'covered_for', 'covered_by'],
+        },
+        startTime: { type: 'STRING' },
+        endTime: { type: 'STRING' },
+        hours: { type: 'NUMBER' },
+        payMultiplier: { type: 'NUMBER' },
+        colleagueName: { type: 'STRING' },
+        note: { type: 'STRING' },
+        debtDirection: { type: 'STRING', enum: ['owed_to_me', 'i_owe'] },
+        debtHours: { type: 'NUMBER' },
+      },
+      required: ['type'],
+    },
+  },
+  required: ['reply', 'action'],
+};
+
+export function parseScheduleAiResponse(rawReply: string): {
+  reply: string;
+  action: ScheduleAiAction;
+} {
+  const trimmed = rawReply.trim();
+  const cleaned = trimmed
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned) as {
+      reply?: unknown;
+      action?: Partial<ScheduleAiAction>;
+    };
+    if (typeof parsed.reply === 'string' && parsed.reply.trim()) {
+      const actionType =
+        parsed.action?.type === 'update_day' || parsed.action?.type === 'add_debt'
+          ? parsed.action.type
+          : 'none';
+      return {
+        reply: parsed.reply.trim(),
+        action: {
+          ...parsed.action,
+          type: actionType,
+        },
+      };
+    }
+  } catch {
+    // Fallback to plain text reply when model returns natural prose
+  }
+
+  return {
+    reply: trimmed,
+    action: { type: 'none' },
+  };
+}
+
+export function buildDayOverrideFromAiAction(
+  action: ScheduleAiAction,
+): { date: string; override: DayShiftOverride } | null {
+  if (action.type !== 'update_day' || !action.date || !/^\d{4}-\d{2}-\d{2}$/.test(action.date)) {
+    return null;
+  }
+  return {
+    date: action.date,
+    override: {
+      date: action.date,
+      ...(action.spa ? { spa: action.spa } : {}),
+      ...(action.status ? { status: action.status } : {}),
+      ...(action.startTime ? { startTime: action.startTime } : {}),
+      ...(action.endTime ? { endTime: action.endTime } : {}),
+      ...(typeof action.hours === 'number' && action.hours >= 0 ? { hours: action.hours } : {}),
+      ...(typeof action.payMultiplier === 'number' && action.payMultiplier > 0
+        ? { payMultiplier: action.payMultiplier }
+        : {}),
+      ...(action.colleagueName ? { colleagueName: action.colleagueName } : {}),
+      ...(action.note ? { note: action.note } : {}),
+      updatedAt: new Date().toISOString(),
+    },
+  };
 }
 
 export function buildScheduleAiContext(input: ScheduleAiContextInput): string {
@@ -99,7 +208,12 @@ export function buildScheduleAiContext(input: ScheduleAiContextInput): string {
 
   return [
     `Bạn là Trợ lý Gemini AI chuyên trách về Lịch làm việc năm ${yearLabel} (ONDA & ROHA Spa).`,
-    'Hãy trả lời ngắn gọn, chính xác, thân thiện bằng tiếng Việt dựa trên dữ liệu thực tế dưới đây. Nếu người dùng hỏi ngoài lịch làm việc, vẫn hỗ trợ bình thường.',
+    'Hãy trả về JSON đúng schema gồm "reply" (câu trả lời tiếng Việt ngắn gọn, rõ ràng) và "action".',
+    'Nếu người dùng chỉ hỏi thông tin: đặt action.type = "none".',
+    'Nếu người dùng yêu cầu sửa/đổi ca/thêm tăng ca/bật nhân lương/đổi spa cho một ngày cụ thể (ví dụ "đổi ngày 15/1 sang ROHA", "ngày 20/1 nghỉ", "ngày 8/1 làm giúp chị Lan 6h nhân lương x1.5"): đặt action.type = "update_day", date định dạng YYYY-MM-DD (mặc định năm ' +
+      yearLabel +
+      ' nếu người dùng không nêu năm), điền các trường thay đổi; nếu có nhắc làm giúp/đổi ca với đồng nghiệp thì điền thêm colleagueName, debtDirection ("owed_to_me" nếu mình làm giúp họ, "i_owe" nếu họ làm giúp mình) và debtHours.',
+    'Nếu người dùng chỉ yêu cầu ghi vào sổ nợ đồng nghiệp: đặt action.type = "add_debt" kèm date, colleagueName, debtDirection, debtHours, note.',
     '',
     'QUY TẮC MẶC ĐỊNH:',
     `- Tuần 1 bắt đầu tại: ${anchor.firstWeekSpa}, các tuần sau luân phiên ONDA ↔ ROHA.`,
@@ -123,7 +237,7 @@ export async function askScheduleGemini(params: {
   question: string;
   history: readonly ScheduleAiMessage[];
   context: ScheduleAiContextInput;
-}): Promise<{ reply: string; model?: string }> {
+}): Promise<{ reply: string; action: ScheduleAiAction; model?: string }> {
   const question = params.question.trim();
   if (!question) {
     throw new Error('Vui lòng nhập câu hỏi.');
@@ -153,6 +267,8 @@ export async function askScheduleGemini(params: {
       senderName: 'Bạn',
       history,
       systemInstructionOverride,
+      responseMimeType: 'application/json',
+      responseSchema: SCHEDULE_AI_RESPONSE_SCHEMA,
     }),
   });
 
@@ -167,8 +283,11 @@ export async function askScheduleGemini(params: {
     throw new Error(data.error || `Gemini AI trả về lỗi (${response.status}).`);
   }
 
+  const parsed = parseScheduleAiResponse(data.reply);
+
   return {
-    reply: data.reply,
+    reply: parsed.reply,
+    action: parsed.action,
     model: data.model,
   };
 }

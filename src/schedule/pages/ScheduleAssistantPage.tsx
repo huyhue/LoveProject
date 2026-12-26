@@ -2,16 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Loader2,
+  Mic,
+  MicOff,
   Send,
   Sparkles,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import {
   askScheduleGemini,
+  buildDayOverrideFromAiAction,
   ScheduleAiMessage,
 } from '../services/scheduleAiService';
 import {
+  isSpeechRecognitionSupported,
+  startVietnameseVoiceRecognition,
+} from '../services/voiceInputService';
+import {
   ColleagueDebtEntry,
+  DayShiftOverride,
   GeneratedWorkDay,
   ScheduleAnchorConfig,
 } from '../types/schedule';
@@ -21,13 +30,15 @@ export interface ScheduleAssistantPageProps {
   readonly selectedMonth: number;
   readonly anchor: ScheduleAnchorConfig;
   readonly debts: readonly ColleagueDebtEntry[];
+  readonly onApplyDayOverride?: (date: string, override: DayShiftOverride) => void;
+  readonly onAddDebt?: (entry: ColleagueDebtEntry) => void;
 }
 
 const QUICK_PROMPTS = [
   'Tháng này tôi làm bao nhiêu giờ ở ONDA và ROHA?',
-  'Tổng hợp giờ làm 12 tháng năm 2027 giúp tôi',
+  'Tổng hợp giờ làm 12 tháng giúp tôi',
   'Ai đang nợ tôi hoặc tôi đang nợ ai trong sổ nợ 40k/h?',
-  'Liệt kê những ngày có nhân hệ số lương hoặc ghi chú đặc biệt',
+  'Ngày 15/1 đổi sang ROHA, làm giúp chị Lan 6h, nhân lương x1.5',
 ];
 
 export function ScheduleAssistantPage({
@@ -35,24 +46,35 @@ export function ScheduleAssistantPage({
   selectedMonth,
   anchor,
   debts,
+  onApplyDayOverride,
+  onAddDebt,
 }: ScheduleAssistantPageProps) {
   const yearLabel = allDays[0]?.date.slice(0, 4) || '2027';
   const [messages, setMessages] = useState<ScheduleAiMessage[]>([
     {
       id: 'welcome',
       role: 'model',
-      text: `Chào bạn! Mình là Gemini AI trợ lý Lịch làm việc ${yearLabel}. Bạn có thể hỏi mình về số giờ làm ở ONDA/ROHA, lịch từng ngày trong tháng ${selectedMonth}/${yearLabel}, các ngày nhân lương hay sổ nợ đồng nghiệp (40.000đ/h).`,
+      text: `Chào bạn! Mình là Gemini AI trợ lý Lịch làm việc ${yearLabel}. Bạn có thể hỏi thông tin, nói bằng Micro hoặc ra lệnh trực tiếp (VD: "Ngày 15/1 đổi sang ROHA, làm giúp chị Lan 6h, nhân lương x1.5").`,
       createdAt: new Date().toISOString(),
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const voiceSupported = isSpeechRecognitionSupported();
+  const voiceSessionRef = useRef<{ stop: () => void } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
+
+  useEffect(() => {
+    return () => {
+      voiceSessionRef.current?.stop();
+    };
+  }, []);
 
   const sendQuestion = async (rawQuestion: string) => {
     const clean = rawQuestion.trim();
@@ -83,11 +105,58 @@ export function ScheduleAssistantPage({
         },
       });
 
+      const actionLogs: string[] = [];
+
+      if (result.action.type === 'update_day') {
+        const built = buildDayOverrideFromAiAction(result.action);
+        if (built && onApplyDayOverride) {
+          onApplyDayOverride(built.date, built.override);
+          actionLogs.push(`Đã cập nhật lịch ${built.date}`);
+        }
+        if (
+          onAddDebt &&
+          result.action.colleagueName &&
+          typeof result.action.debtHours === 'number' &&
+          result.action.debtHours > 0
+        ) {
+          onAddDebt({
+            id: `ai-debt-${Date.now()}`,
+            date: result.action.date || `${yearLabel}-${String(selectedMonth).padStart(2, '0')}-01`,
+            colleagueName: result.action.colleagueName,
+            direction: result.action.debtDirection ?? 'owed_to_me',
+            hours: result.action.debtHours,
+            ratePerHour: anchor.hourlyDebtRateVnd,
+            note: result.action.note || 'Tạo từ Gemini AI',
+            settled: false,
+          });
+          actionLogs.push(`Đã ghi sổ nợ ${result.action.colleagueName} (${result.action.debtHours}h)`);
+        }
+      } else if (
+        result.action.type === 'add_debt' &&
+        onAddDebt &&
+        result.action.colleagueName &&
+        typeof result.action.debtHours === 'number' &&
+        result.action.debtHours > 0
+      ) {
+        onAddDebt({
+          id: `ai-debt-${Date.now()}`,
+          date: result.action.date || `${yearLabel}-${String(selectedMonth).padStart(2, '0')}-01`,
+          colleagueName: result.action.colleagueName,
+          direction: result.action.debtDirection ?? 'owed_to_me',
+          hours: result.action.debtHours,
+          ratePerHour: anchor.hourlyDebtRateVnd,
+          note: result.action.note || 'Tạo từ Gemini AI',
+          settled: false,
+        });
+        actionLogs.push(`Đã ghi sổ nợ ${result.action.colleagueName} (${result.action.debtHours}h)`);
+      }
+
       const aiMsg: ScheduleAiMessage = {
         id: `model-${Date.now()}`,
         role: 'model',
         text: result.reply,
         model: result.model,
+        actionSummary: actionLogs.length > 0 ? actionLogs.join(' · ') : undefined,
         createdAt: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, aiMsg]);
@@ -98,12 +167,42 @@ export function ScheduleAssistantPage({
     }
   };
 
+  const handleToggleVoice = () => {
+    if (listening) {
+      voiceSessionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    setError(null);
+    try {
+      setListening(true);
+      voiceSessionRef.current = startVietnameseVoiceRecognition({
+        onTranscript: (text, isFinal) => {
+          setInput(text);
+          if (isFinal) {
+            setListening(false);
+          }
+        },
+        onError: (msg) => {
+          setError(msg);
+          setListening(false);
+        },
+        onEnd: () => {
+          setListening(false);
+        },
+      });
+    } catch (err) {
+      setListening(false);
+      setError(err instanceof Error ? err.message : 'Không thể bật Micro.');
+    }
+  };
+
   const handleClear = () => {
     setMessages([
       {
         id: 'welcome',
         role: 'model',
-        text: `Đã làm mới hội thoại. Bạn muốn hỏi gì về lịch làm việc tháng ${selectedMonth}/2027 hoặc cả năm 2027?`,
+        text: `Đã làm mới hội thoại. Bạn muốn hỏi hoặc điều chỉnh gì cho lịch tháng ${selectedMonth}/${yearLabel}?`,
         createdAt: new Date().toISOString(),
       },
     ]);
@@ -116,7 +215,7 @@ export function ScheduleAssistantPage({
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary" />
           <h2 className="font-display text-lg font-semibold text-tertiary">
-            Hỏi đáp Gemini AI · Lịch {yearLabel}
+            Hỏi đáp &amp; Ra lệnh Gemini AI · Lịch {yearLabel}
           </h2>
           <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
             Ngữ cảnh: Tháng {selectedMonth}/{yearLabel} &amp; Cả năm
@@ -177,6 +276,12 @@ export function ScheduleAssistantPage({
                     </div>
                   )}
                   <div>{msg.text}</div>
+                  {msg.actionSummary && (
+                    <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                      <Zap className="h-3 w-3" />
+                      <span>{msg.actionSummary}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -186,7 +291,7 @@ export function ScheduleAssistantPage({
             <div className="flex justify-start">
               <div className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-on-surface-variant">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                <span>Gemini đang tra cứu lịch 2027...</span>
+                <span>Gemini đang xử lý yêu cầu...</span>
               </div>
             </div>
           )}
@@ -209,11 +314,31 @@ export function ScheduleAssistantPage({
           }}
           className="flex items-center gap-2 border-t border-white/10 bg-black/25 p-3"
         >
+          {voiceSupported && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleToggleVoice}
+              title={listening ? 'Dừng ghi âm' : 'Nói bằng giọng nói (Tiếng Việt)'}
+              aria-label={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition ${
+                listening
+                  ? 'animate-pulse border-rose-400 bg-rose-500/30 text-rose-100'
+                  : 'border-white/15 bg-white/5 text-tertiary hover:border-primary/40 hover:bg-primary/15'
+              }`}
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+          )}
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Hỏi Gemini về lịch làm việc, giờ ONDA/ROHA, sổ nợ..."
+            placeholder={
+              listening
+                ? 'Đang nghe giọng nói tiếng Việt...'
+                : 'Hỏi hoặc ra lệnh sửa lịch (VD: Ngày 15/1 đổi sang ROHA)...'
+            }
             disabled={loading}
             className="flex-1 rounded-full border border-white/15 bg-black/30 px-4 py-2 text-xs text-tertiary placeholder:text-on-surface-variant/70 outline-none focus:border-primary disabled:opacity-60"
           />

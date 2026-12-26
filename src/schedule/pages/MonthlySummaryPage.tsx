@@ -10,6 +10,7 @@ import {
   Loader2,
   Mail,
 } from 'lucide-react';
+import { ScheduleChartsSection } from '../components/ScheduleChartsSection';
 import { formatScheduleVnd } from '../services/colleagueDebtService';
 import {
   computeYear2027MonthlySummaries,
@@ -19,6 +20,7 @@ import {
   computeYear2027SalaryEstimates,
   resolveSalaryRates,
 } from '../services/salaryEstimatorService';
+import { computeOverloadedWeeks } from '../services/scheduleAnalyticsService';
 import {
   DEFAULT_SCHEDULE_EMAIL_RECIPIENTS,
   sendScheduleReportEmail,
@@ -49,6 +51,7 @@ export function MonthlySummaryPage({
   const summaries = computeYear2027MonthlySummaries(allDays);
   const salaryRates = resolveSalaryRates(anchor);
   const yearSalary = computeYear2027SalaryEstimates(allDays, anchor, debts);
+  const overloadedWeeks = computeOverloadedWeeks(allDays);
   const [recipientInput, setRecipientInput] = useState(
     DEFAULT_SCHEDULE_EMAIL_RECIPIENTS.join(', '),
   );
@@ -279,6 +282,14 @@ export function MonthlySummaryPage({
           </p>
         </div>
       </div>
+
+      {/* Charts & Overload Alerts */}
+      <ScheduleChartsSection
+        yearLabel={yearLabel}
+        summaries={summaries}
+        salaryMonths={yearSalary.months}
+        overloadedWeeks={overloadedWeeks}
+      />
 
       {/* 12 Months Table */}
       <div className="glass-card overflow-hidden rounded-card border border-white/10">
