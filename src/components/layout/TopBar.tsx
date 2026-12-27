@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import {
+  CalendarDays,
   CloudOff,
   Eye,
   Heart,
@@ -47,6 +48,14 @@ export const TopBar = memo(function TopBar({
       <div className="glass-card flex items-center justify-between gap-2 rounded-full px-3 py-2 sm:px-5 sm:py-2.5">
         {/* Brand */}
         <div className="flex min-w-0 items-center gap-2">
+          <a
+            href="/schedule"
+            title="Mở Lịch làm việc"
+            aria-label="Mở Lịch làm việc"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-on-surface-variant transition hover:border-primary/40 hover:bg-primary/15 hover:text-primary"
+          >
+            <CalendarDays className="h-4 w-4" />
+          </a>
           <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary shadow-[0_0_18px_rgba(244,162,158,0.3)]">
             <Heart className="h-4 w-4 fill-primary/80 text-primary" />
             <span
@@ -126,29 +135,22 @@ export const TopBar = memo(function TopBar({
               </button>
             </>
           ) : (
-            <>
-              <span
-                aria-label={`Đang đăng nhập: ${activePersona === 'gia_huy' ? partnerAName : partnerBName}`}
-                title="Vai trò đã chọn khi đăng nhập (bấm Khóa lại nếu muốn đổi người)"
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold shadow-sm sm:min-h-[36px] sm:px-3.5 sm:text-xs ${
-                  activePersona === 'gia_huy'
-                    ? 'bg-primary text-on-primary'
-                    : 'bg-secondary text-on-secondary'
-                }`}
-              >
-                <Heart className="h-3 w-3 fill-current" />
-                <span>{activePersona === 'gia_huy' ? partnerAName : partnerBName}</span>
-              </span>
-              <button
-                type="button"
-                onClick={onLock}
-                title="Khóa lại chế độ chỉ xem"
-                className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/10 text-xs font-medium text-tertiary transition hover:bg-white/20 active:scale-95 sm:h-10 sm:w-auto sm:px-3"
-              >
-                <Lock className="h-3.5 w-3.5 text-primary" />
-                <span className="hidden sm:inline">Khóa lại</span>
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={onLock}
+              aria-label={`Đang đăng nhập: ${activePersona === 'gia_huy' ? partnerAName : partnerBName}. Bấm để khóa lại`}
+              title="Bấm để khóa lại hoặc đổi người"
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold shadow-sm transition hover:brightness-105 active:scale-95 sm:min-h-[40px] sm:px-3.5 sm:text-xs ${
+                activePersona === 'gia_huy'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-secondary text-on-secondary'
+              }`}
+            >
+              <Heart className="h-3 w-3 fill-current" />
+              <span>{activePersona === 'gia_huy' ? partnerAName : partnerBName}</span>
+              <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-current/25" />
+              <Lock className="h-3 w-3 opacity-85" />
+            </button>
           )}
 
           {onOpenChat && (

@@ -1,4 +1,5 @@
 import { StickyNote, Users } from 'lucide-react';
+import { getVietnamHoliday } from '../services/vietnamHolidaysService';
 import { GeneratedWorkDay, SpaId } from '../types/schedule';
 
 const WEEKDAY_HEADERS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
@@ -34,9 +35,14 @@ function buildMonthWeekRows(days: readonly GeneratedWorkDay[]): CalendarWeekRow[
 export interface CalendarMonthGridProps {
   readonly days: readonly GeneratedWorkDay[];
   readonly onSelectDay?: (day: GeneratedWorkDay) => void;
+  readonly filterPredicate?: (day: GeneratedWorkDay) => boolean;
 }
 
-export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps) {
+export function CalendarMonthGrid({
+  days,
+  onSelectDay,
+  filterPredicate,
+}: CalendarMonthGridProps) {
   const weekRows = buildMonthWeekRows(days);
 
   return (
@@ -94,6 +100,8 @@ export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps)
                     const isRohaDay = isWorking && day.spa === 'ROHA';
                     const isSplit = day.isSplitShift && day.status !== 'off';
                     const isRed = !isSplit && day.shiftColor === 'red' && day.status !== 'off';
+                    const matchesFilter = filterPredicate ? filterPredicate(day) : true;
+                    const holiday = getVietnamHoliday(day.date);
 
                     return (
                       <button
@@ -101,6 +109,8 @@ export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps)
                         type="button"
                         onClick={() => onSelectDay?.(day)}
                         className={`group flex min-h-[96px] flex-col justify-between border-l border-white/10 p-2 text-left transition hover:brightness-110 ${
+                          !matchesFilter ? 'opacity-25' : ''
+                        } ${
                           isOndaDay
                             ? 'bg-pink-500/30 hover:bg-pink-500/40'
                             : isRohaDay
@@ -124,6 +134,14 @@ export function CalendarMonthGrid({ days, onSelectDay }: CalendarMonthGridProps)
                           </span>
 
                           <div className="flex items-center gap-1">
+                            {holiday && (
+                              <span
+                                title={`${holiday.name} · Gợi ý x${holiday.suggestedMultiplier}`}
+                                className="rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 ring-1 ring-amber-300/40"
+                              >
+                                {holiday.shortLabel}
+                              </span>
+                            )}
                             {day.payMultiplier > 1 && (
                               <span className="rounded bg-primary/25 px-1.5 py-0.5 text-[9px] font-bold text-primary">
                                 x{day.payMultiplier}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { Plus, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { computeHoursBetweenTimes } from '../services/scheduleGenerator';
+import { getVietnamHoliday } from '../services/vietnamHolidaysService';
 import {
   ColleagueDebtEntry,
   DayShiftOverride,
@@ -250,6 +251,46 @@ export function DayShiftDrawer({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+          {(() => {
+            const holiday = getVietnamHoliday(day.date);
+            if (!holiday) return null;
+            return (
+              <div className="rounded-xl border border-amber-400/35 bg-amber-500/12 p-3">
+                <div className="flex items-center gap-1.5 font-semibold text-amber-200">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>Ngày lễ: {holiday.name}</span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-amber-100/80">
+                  Gợi ý bật hệ số lương ngày lễ (x2 hoặc x3).
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatus((prev) => (prev === 'off' ? 'overtime' : prev));
+                      setPayMultiplier('3');
+                      setNote((prev) => (prev.trim() ? prev : `${holiday.name} (x3)`));
+                    }}
+                    className="rounded-full border border-amber-300/50 bg-amber-400/25 px-3 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/35"
+                  >
+                    Áp dụng x3 ngày lễ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatus((prev) => (prev === 'off' ? 'overtime' : prev));
+                      setPayMultiplier('2');
+                      setNote((prev) => (prev.trim() ? prev : `${holiday.name} (x2)`));
+                    }}
+                    className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-tertiary hover:bg-white/20"
+                  >
+                    Áp dụng x2
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Quick Presets */}
           <div className="space-y-1.5">
             <span className="text-[11px] font-medium text-on-surface-variant">Chọn nhanh ca</span>
